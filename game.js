@@ -10,12 +10,20 @@
   const MAX_SCALE_MM = MAX_JAW + 9;
   const PART_START_MM = 7;
   const MAX_MISTAKES = 3;
+  const SORT_PENALTY = 50;
   const LEVELS = [
-    { nominal: 18, tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
-    { nominal: 20, tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
-    { nominal: 22, tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
-    { nominal: 24, tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
-    { nominal: 26, tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
+    { tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
+    { tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
+    { tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
+    { tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
+    { tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
+  ];
+  const PART_TYPES = [
+    { id: "rod", name: "SMALL IRON ROD", minimumTarget: 9, maximumTarget: 13 },
+    { id: "plate", name: "METAL PLATE", minimumTarget: 14, maximumTarget: 20 },
+    { id: "bar", name: "THICK STEEL BAR", minimumTarget: 21, maximumTarget: 26 },
+    { id: "strip", name: "NARROW METAL STRIP", minimumTarget: 8, maximumTarget: 12 },
+    { id: "irregular", name: "IRREGULAR COMPONENT", minimumTarget: 15, maximumTarget: 23 }
   ];
   const WORKSHOP_LAYOUTS = [
     {
@@ -100,6 +108,7 @@
     score: $("#scoreValue"),
     parts: $("#partsValue"),
     strikes: $("#strikesValue"),
+    partType: $("#partTypeValue"),
     partsRemaining: $("#partsRemainingCount"),
     partsRemainingBar: $("#partsRemainingBar"),
     partsCompletedBar: $("#partsCompletedBar"),
@@ -229,18 +238,23 @@
 
   class PartFactory {
     static create(level) {
-      const targetWidth = level.nominal;
-      const minimumWidth = targetWidth - level.tolerance;
-      const maximumWidth = targetWidth + level.tolerance;
+      const type = PART_TYPES[Math.floor(Math.random() * PART_TYPES.length)];
+      const targetWidth = roundedTenth(randomBetween(type.minimumTarget, type.maximumTarget));
+      const tolerance = level.tolerance;
+      const minimumWidth = targetWidth - tolerance;
+      const maximumWidth = targetWidth + tolerance;
       const generateInSpec = Math.random() < 0.64;
       const direction = Math.random() < 0.5 ? -1 : 1;
       const offset = generateInSpec
-        ? randomBetween(0.04, level.tolerance * 0.62)
-        : randomBetween(level.tolerance + 0.38, level.tolerance + 1.2);
+        ? randomBetween(0.04, tolerance * 0.62)
+        : randomBetween(tolerance + 0.38, tolerance + 1.2);
       const exactWidth = roundedTenth(targetWidth + direction * offset);
       return {
+        type: type.id,
+        typeName: type.name,
         exactWidth,
         targetWidth,
+        tolerance,
         minimumWidth,
         maximumWidth,
         withinSpec: exactWidth >= minimumWidth && exactWidth <= maximumWidth,
@@ -315,6 +329,7 @@
       this.mistakes = 0;
       this.combo = 0;
       this.part = PartFactory.create(this.level);
+      this.caliper.reset(this.part.targetWidth);
       this.elapsed = 0;
       this.remaining = this.level.seconds;
       this.waterLevel = this.level.waterBase;
@@ -623,7 +638,7 @@
 
     resetMeasurement() {
       if (this.status !== "playing") return;
-      this.caliper.reset(this.level.nominal);
+      this.caliper.reset(this.part.targetWidth);
       this.draggingNode = null;
       this.dragOffsetX = 0;
       this.sound.play("click");
@@ -645,7 +660,7 @@
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
       this.part = PartFactory.create(this.level);
-      this.caliper.reset(this.level.nominal);
+      this.caliper.reset(this.part.targetWidth);
       this.flash = null;
     }
 
@@ -719,15 +734,16 @@
         this.sound.play("mistake");
         this.mistakes += 1;
         this.combo = 0;
+        this.score -= SORT_PENALTY;
         const feedback = !this.caliper.lastAccurate
-          ? "MEASUREMENT INACCURATE — REALIGN BOTH NODES"
+          ? "INACCURATE - REALIGN"
           : measuredWithinTolerance !== this.part.withinSpec
-            ? "READING UNCLEAR AT TOLERANCE EDGE — REALIGN"
+            ? "TOLERANCE EDGE - REALIGN"
             : measuredWithinTolerance
-              ? "WITHIN TOLERANCE — ACCEPT THIS PART"
-              : "OUTSIDE TOLERANCE — REJECT THIS PART";
+              ? "IN BAND: ACCEPT"
+              : "OUT OF BAND: REJECT";
         this.flash = {
-          text: feedback,
+          text: `${feedback}  -${SORT_PENALTY} PTS`,
           color: "#e58365",
           until: this.elapsed + 1.5
         };
@@ -743,7 +759,7 @@
 
     nextPart() {
       this.part = PartFactory.create(this.level);
-      this.caliper.reset(this.level.nominal);
+      this.caliper.reset(this.part.targetWidth);
     }
 
     wipeGlass() {
@@ -844,7 +860,9 @@
       ui.progress.setAttribute("aria-valuenow", String(this.levelIndex));
       ui.timer.textContent = this.formatTime(this.remaining);
       ui.timer.parentElement.classList.toggle("time-low", low);
-      ui.score.textContent = String(this.score).padStart(6, "0");
+      ui.score.textContent = this.score < 0
+        ? `-${String(Math.abs(this.score)).padStart(5, "0")}`
+        : String(this.score).padStart(6, "0");
       ui.parts.innerHTML = `${String(this.goodParts).padStart(2, "0")} <span>/ ${String(this.level.quota).padStart(2, "0")}</span>`;
       ui.partsRemaining.textContent = String(partsRemaining).padStart(2, "0");
       ui.partsRemainingBar.parentElement.setAttribute("aria-valuemax", String(this.level.quota));
@@ -854,11 +872,12 @@
       updateProgressBar(ui.timerBar, this.remaining, this.level.seconds);
       ui.strikes.textContent = Array.from({ length: MAX_MISTAKES }, (_, index) => index < MAX_MISTAKES - this.mistakes ? "●" : "○").join(" ");
       ui.strikes.setAttribute("aria-label", `${MAX_MISTAKES - this.mistakes} mistakes remaining`);
+      ui.partType.textContent = this.part.typeName;
       ui.range.innerHTML = `${formatPreciseMm(this.part.minimumWidth)} — ${formatPreciseMm(this.part.maximumWidth)} <small>mm</small>`;
       ui.targetWidth.textContent = `${formatMm(this.part.targetWidth)} mm`;
       ui.minimumWidth.textContent = `${formatPreciseMm(this.part.minimumWidth)} mm`;
       ui.maximumWidth.textContent = `${formatPreciseMm(this.part.maximumWidth)} mm`;
-      ui.tolerance.textContent = `±${formatPreciseMm(this.level.tolerance)} mm`;
+      ui.tolerance.textContent = `±${formatPreciseMm(this.part.tolerance)} mm`;
       ui.jaw.textContent = `${formatMm(this.caliper.gap)} mm`;
       ui.nodeAValue.textContent = `${formatMm(this.caliper.nodeA)} mm`;
       ui.nodeBValue.textContent = `${formatMm(this.caliper.nodeB)} mm`;
@@ -868,12 +887,12 @@
       ui.nodeBButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "B"));
       ui.caliperSpecStatus.textContent = inTargetBand ? "WITHIN BAND" : "OUTSIDE BAND";
       ui.caliperSpecStatus.className = inTargetBand ? "within-band" : "outside-band";
-      const scaleMin = this.level.nominal - 1;
-      ui.toleranceSafeZone.style.left = `${((1 - this.level.tolerance) / 2) * 100}%`;
-      ui.toleranceSafeZone.style.width = `${this.level.tolerance * 100}%`;
+      const scaleMin = this.part.targetWidth - 1;
+      ui.toleranceSafeZone.style.left = `${((1 - this.part.tolerance) / 2) * 100}%`;
+      ui.toleranceSafeZone.style.width = `${this.part.tolerance * 100}%`;
       ui.toleranceMarker.style.left = `${clamp(((this.caliper.gap - scaleMin) / 2) * 100, 0, 100)}%`;
       ui.toleranceTrack.setAttribute("aria-valuemin", formatMm(scaleMin));
-      ui.toleranceTrack.setAttribute("aria-valuemax", formatMm(this.level.nominal + 1));
+      ui.toleranceTrack.setAttribute("aria-valuemax", formatMm(this.part.targetWidth + 1));
       ui.toleranceTrack.setAttribute("aria-valuenow", formatMm(this.caliper.gap));
       ui.toleranceTrack.setAttribute("aria-valuetext", `${formatMm(this.caliper.gap)} mm; target ${ui.range.textContent} mm`);
       ui.accuracyValue.textContent = readingObscured
@@ -1657,10 +1676,10 @@
       ctx.fillText("SPEC", 34, 111);
       ctx.fillStyle = "#e7d6ba";
       ctx.font = "16px 'DM Mono', monospace";
-      ctx.fillText(`${formatMm(this.level.nominal)} ± ${formatMm(this.level.tolerance)} mm`, 34, 137);
+      ctx.fillText(`${formatMm(this.part.targetWidth)} ± ${formatPreciseMm(this.part.tolerance)} mm`, 34, 137);
       ctx.fillStyle = "#62665d";
       ctx.font = "8px 'DM Mono', monospace";
-      ctx.fillText("NOMINAL     TOLERANCE", 34, 153);
+      ctx.fillText("TARGET      TOLERANCE", 34, 153);
 
       ctx.strokeStyle = "rgba(217, 201, 158, .17)";
       ctx.setLineDash([3, 5]);
@@ -1687,42 +1706,104 @@
       const y = 299;
       const breath = Math.sin(time * 4) * 0.025 + 0.975;
       const metal = ctx.createLinearGradient(x, y, x + actualWidth, y + 66);
-      metal.addColorStop(0, "#737871");
-      metal.addColorStop(0.12, "#abb0a8");
-      metal.addColorStop(0.37, "#5e6561");
-      metal.addColorStop(0.63, "#858984");
-      metal.addColorStop(1, "#464d4b");
+      const palettes = {
+        rod: ["#666c68", "#c3c4b8", "#68706c", "#93968b", "#4b514f"],
+        plate: ["#737871", "#abb0a8", "#5e6561", "#858984", "#464d4b"],
+        bar: ["#644d3f", "#c38b5e", "#6a5a4c", "#9d7657", "#443e38"],
+        strip: ["#53696a", "#b3c2b9", "#5d7777", "#9eafa7", "#3f5557"],
+        irregular: ["#675f53", "#c0aa82", "#68675d", "#a18a69", "#49483f"]
+      };
+      const palette = palettes[this.part.type] || palettes.plate;
+      palette.forEach((color, index) => metal.addColorStop(index / (palette.length - 1), color));
       ctx.fillStyle = metal;
       ctx.beginPath();
-      ctx.moveTo(x + 6, y + 1);
-      ctx.lineTo(x + actualWidth - 8, y + 1);
-      ctx.lineTo(x + actualWidth, y + 9);
-      ctx.lineTo(x + actualWidth - 3, y + 59);
-      ctx.lineTo(x + actualWidth - 10, y + 67);
-      ctx.lineTo(x + 5, y + 67);
-      ctx.lineTo(x, y + 59);
-      ctx.lineTo(x, y + 9);
+      if (this.part.type === "rod") {
+        ctx.moveTo(x + 10, y + 21);
+        ctx.lineTo(x + actualWidth - 10, y + 21);
+        ctx.lineTo(x + actualWidth, y + 27);
+        ctx.lineTo(x + actualWidth, y + 40);
+        ctx.lineTo(x + actualWidth - 10, y + 47);
+        ctx.lineTo(x + 10, y + 47);
+        ctx.lineTo(x, y + 40);
+        ctx.lineTo(x, y + 27);
+      } else if (this.part.type === "strip") {
+        ctx.moveTo(x + 3, y + 27);
+        ctx.lineTo(x + actualWidth - 6, y + 24);
+        ctx.lineTo(x + actualWidth, y + 29);
+        ctx.lineTo(x + actualWidth - 2, y + 43);
+        ctx.lineTo(x + actualWidth - 7, y + 47);
+        ctx.lineTo(x + 2, y + 49);
+        ctx.lineTo(x, y + 44);
+      } else if (this.part.type === "irregular") {
+        ctx.moveTo(x + 7, y + 12);
+        ctx.lineTo(x + actualWidth * 0.31, y + 4);
+        ctx.lineTo(x + actualWidth * 0.48, y + 11);
+        ctx.lineTo(x + actualWidth * 0.73, y + 6);
+        ctx.lineTo(x + actualWidth - 4, y + 17);
+        ctx.lineTo(x + actualWidth, y + 34);
+        ctx.lineTo(x + actualWidth - 8, y + 51);
+        ctx.lineTo(x + actualWidth * 0.71, y + 59);
+        ctx.lineTo(x + actualWidth * 0.53, y + 53);
+        ctx.lineTo(x + actualWidth * 0.27, y + 64);
+        ctx.lineTo(x + 3, y + 56);
+        ctx.lineTo(x, y + 39);
+        ctx.lineTo(x + 8, y + 29);
+      } else if (this.part.type === "bar") {
+        ctx.moveTo(x + 5, y + 1);
+        ctx.lineTo(x + actualWidth - 8, y + 1);
+        ctx.lineTo(x + actualWidth, y + 9);
+        ctx.lineTo(x + actualWidth - 3, y + 59);
+        ctx.lineTo(x + actualWidth - 10, y + 67);
+        ctx.lineTo(x + 5, y + 67);
+        ctx.lineTo(x, y + 59);
+        ctx.lineTo(x, y + 9);
+      } else {
+        ctx.moveTo(x + 6, y + 1);
+        ctx.lineTo(x + actualWidth - 8, y + 1);
+        ctx.lineTo(x + actualWidth, y + 9);
+        ctx.lineTo(x + actualWidth - 3, y + 59);
+        ctx.lineTo(x + actualWidth - 10, y + 67);
+        ctx.lineTo(x + 5, y + 67);
+        ctx.lineTo(x, y + 59);
+        ctx.lineTo(x, y + 9);
+      }
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = "rgba(224, 225, 214, .42)";
+      ctx.strokeStyle = "rgba(224, 225, 214, .48)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(x + 8, y + 3);
-      ctx.lineTo(x + actualWidth - 10, y + 3);
+      if (this.part.type === "rod") {
+        ctx.moveTo(x + 8, y + 25);
+        ctx.lineTo(x + actualWidth - 8, y + 25);
+        ctx.moveTo(x + 8, y + 43);
+        ctx.lineTo(x + actualWidth - 8, y + 43);
+      } else if (this.part.type === "strip") {
+        ctx.moveTo(x + 5, y + 30);
+        ctx.lineTo(x + actualWidth - 7, y + 28);
+      } else {
+        ctx.moveTo(x + 8, y + 4);
+        ctx.lineTo(x + actualWidth - 10, y + 4);
+      }
       ctx.stroke();
       ctx.strokeStyle = "rgba(25, 28, 27, .7)";
       ctx.beginPath();
-      ctx.moveTo(x + 9, y + 11);
-      ctx.lineTo(x + 9, y + 56);
-      ctx.moveTo(x + actualWidth - 10, y + 11);
-      ctx.lineTo(x + actualWidth - 10, y + 55);
+      if (this.part.type === "bar" || this.part.type === "plate") {
+        ctx.moveTo(x + 9, y + 11);
+        ctx.lineTo(x + 9, y + 56);
+        ctx.moveTo(x + actualWidth - 10, y + 11);
+        ctx.lineTo(x + actualWidth - 10, y + 55);
+      }
       ctx.stroke();
       ctx.fillStyle = "rgba(30, 34, 32, .55)";
       ctx.font = "9px 'DM Mono', monospace";
       const stamp = `CH-${this.part.serial}`;
-      ctx.fillText(stamp, x + Math.max(18, actualWidth / 2 - 24), y + 39);
+      ctx.textAlign = "center";
+      const stampY = this.part.type === "rod" ? y + 37 : this.part.type === "strip" ? y + 40 : y + 39;
+      ctx.fillText(stamp, x + actualWidth / 2, stampY);
+      ctx.textAlign = "left";
       ctx.fillStyle = `rgba(255, 153, 74, ${breath * 0.65})`;
-      ctx.fillRect(x + 15, y + 61, Math.max(0, actualWidth - 30), 2);
+      const glowY = this.part.type === "rod" ? y + 46 : this.part.type === "strip" ? y + 48 : y + 61;
+      ctx.fillRect(x + 15, glowY, Math.max(0, actualWidth - 30), 2);
 
       ctx.strokeStyle = "rgba(228, 219, 188, .48)";
       ctx.lineWidth = 1;
@@ -1735,9 +1816,10 @@
       ctx.lineTo(x + actualWidth, 282);
       ctx.stroke();
       ctx.fillStyle = "#aaa895";
-      ctx.font = "9px 'DM Mono', monospace";
+      const typeLabelSize = clamp(actualWidth / (this.part.typeName.length * 0.62), 6, 9);
+      ctx.font = `${typeLabelSize}px 'DM Mono', monospace`;
       ctx.textAlign = "center";
-      ctx.fillText("CASTING", x + actualWidth / 2, 268);
+      ctx.fillText(this.part.typeName, x + actualWidth / 2, 268);
       ctx.textAlign = "left";
     }
 

@@ -208,6 +208,8 @@ button { font: inherit; }
 .section-heading h2 { margin: 0; color: #c9c8bd; font: 600 10px var(--mono); letter-spacing: 1px; }
 .section-index { color: var(--ember); font: 10px var(--mono); }
 .work-order { padding: 12px 14px 11px; background: linear-gradient(110deg, #292924, #252622); }
+.part-type-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; }
+.part-type-row strong { color: #d7ae7d; font: 8px var(--mono); letter-spacing: .45px; text-align: right; }
 .work-order > strong { display: block; margin: 5px 0 11px; color: #efe7d9; font: 500 25px var(--mono); letter-spacing: -1px; }
 .work-order > strong small, .reading-row strong small { color: #a6a496; font-size: 12px; letter-spacing: 0; }
 .tolerance-meter { margin: 0 0 11px; }
