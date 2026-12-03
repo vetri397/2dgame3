@@ -106,7 +106,9 @@
     timerBar: $("#timerBar"),
     levelProgress: $("#levelProgress"),
     range: $("#specRange"),
-    nominal: $("#nominalValue"),
+    targetWidth: $("#targetWidthValue"),
+    minimumWidth: $("#minimumWidthValue"),
+    maximumWidth: $("#maximumWidthValue"),
     tolerance: $("#toleranceValue"),
     toleranceTrack: $("#toleranceTrack"),
     toleranceSafeZone: $("#toleranceSafeZone"),
@@ -114,6 +116,7 @@
     caliperSpecStatus: $("#caliperSpecStatus"),
     reading: $("#readingValue"),
     readingState: $("#readingState"),
+    measurementDifference: $("#measurementDifference"),
     hint: $("#measurementHint"),
     jaw: $("#jawValue"),
     nodeAButton: $("#nodeAButton"),
@@ -162,6 +165,7 @@
   };
 
   const formatMm = (value) => Number(value).toFixed(1);
+  const formatPreciseMm = (value) => Number(value).toFixed(2);
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const randomBetween = (min, max) => min + Math.random() * (max - min);
   const roundedTenth = (value) => Math.round(value * 10) / 10;
@@ -225,15 +229,22 @@
 
   class PartFactory {
     static create(level) {
-      const isWithinSpec = Math.random() < 0.64;
+      const targetWidth = level.nominal;
+      const minimumWidth = targetWidth - level.tolerance;
+      const maximumWidth = targetWidth + level.tolerance;
+      const generateInSpec = Math.random() < 0.64;
       const direction = Math.random() < 0.5 ? -1 : 1;
-      const offset = isWithinSpec
+      const offset = generateInSpec
         ? randomBetween(0.04, level.tolerance * 0.62)
         : randomBetween(level.tolerance + 0.38, level.tolerance + 1.2);
+      const exactWidth = roundedTenth(targetWidth + direction * offset);
       return {
-        width: roundedTenth(level.nominal + direction * offset),
+        exactWidth,
+        targetWidth,
+        minimumWidth,
+        maximumWidth,
+        withinSpec: exactWidth >= minimumWidth && exactWidth <= maximumWidth,
         serial: Math.floor(randomBetween(1042, 9891)),
-        withinSpec: isWithinSpec
       };
     }
   }
@@ -659,26 +670,39 @@
       }
       this.caliper.measure();
       this.sound.play("measure");
-      const contactErrors = this.getContactErrors();
-      const accurate = Math.max(Math.abs(contactErrors.a), Math.abs(contactErrors.b)) <= this.level.accuracy;
-      const insideSpec = Math.abs(this.caliper.reading - this.level.nominal) <= this.level.tolerance;
-      this.caliper.lastAccurate = accurate;
-      this.caliper.lastInsideSpec = insideSpec;
+      const metrics = this.getMeasurementMetrics();
+      this.caliper.lastInsideSpec = this.isWithinTolerance(metrics.measuredWidth);
+      this.caliper.lastAccurate = metrics.error <= this.level.accuracy;
       this.refreshUI();
     }
 
     getContactErrors() {
       return {
         a: this.caliper.nodeA - PART_START_MM,
-        b: this.caliper.nodeB - (PART_START_MM + this.part.width)
+        b: this.caliper.nodeB - (PART_START_MM + this.part.exactWidth)
       };
+    }
+
+    getMeasurementMetrics() {
+      const measuredWidth = this.caliper.reading ?? this.caliper.gap;
+      const difference = measuredWidth - this.part.exactWidth;
+      const contactErrors = this.getContactErrors();
+      const error = Math.max(Math.abs(difference), Math.abs(contactErrors.a), Math.abs(contactErrors.b));
+      const accuracyPercent = Math.round(clamp((1 - error / this.part.exactWidth) * 100, 0, 100) * 10) / 10;
+      return { measuredWidth, difference, contactErrors, error, accuracyPercent };
+    }
+
+    isWithinTolerance(width) {
+      return width >= this.part.minimumWidth && width <= this.part.maximumWidth;
     }
 
     sort(accept) {
       if (this.status !== "playing" || !this.caliper.measured) return;
-      const correctDecision = accept === this.part.withinSpec;
-      const accurateMeasurement = this.caliper.lastAccurate;
-      if (correctDecision && accurateMeasurement) {
+      const measuredWithinTolerance = this.isWithinTolerance(this.caliper.reading);
+      const correctDecision = this.caliper.lastAccurate
+        && measuredWithinTolerance === this.part.withinSpec
+        && accept === measuredWithinTolerance;
+      if (correctDecision) {
         this.sound.play("success");
         this.combo += 1;
         const points = 100 + Math.min(this.combo - 1, 10) * 15;
@@ -695,8 +719,15 @@
         this.sound.play("mistake");
         this.mistakes += 1;
         this.combo = 0;
+        const feedback = !this.caliper.lastAccurate
+          ? "MEASUREMENT INACCURATE — REALIGN BOTH NODES"
+          : measuredWithinTolerance !== this.part.withinSpec
+            ? "READING UNCLEAR AT TOLERANCE EDGE — REALIGN"
+            : measuredWithinTolerance
+              ? "WITHIN TOLERANCE — ACCEPT THIS PART"
+              : "OUTSIDE TOLERANCE — REJECT THIS PART";
         this.flash = {
-          text: correctDecision ? "RECHECK THE JAW CONTACT" : "MIS-SORT — CHECK THE SPEC",
+          text: feedback,
           color: "#e58365",
           until: this.elapsed + 1.5
         };
@@ -803,12 +834,11 @@
       const levelNumber = this.levelIndex + 1;
       const low = this.remaining <= 12 && this.status === "playing";
       const partsRemaining = this.level.quota - this.goodParts;
-      const contactErrors = this.getContactErrors();
-      const measurementError = Math.max(Math.abs(contactErrors.a), Math.abs(contactErrors.b));
-      const accuracyPercent = Math.round(clamp(100 - (measurementError / this.level.accuracy) * 50, 0, 100));
-      const accurateContact = measurementError <= this.level.accuracy;
-      const inTargetBand = this.caliper.gap >= this.level.nominal - this.level.tolerance
-        && this.caliper.gap <= this.level.nominal + this.level.tolerance;
+      const { measuredWidth, difference, contactErrors, error, accuracyPercent } = this.getMeasurementMetrics();
+      const readingObscured = !this.caliper.measured && this.elapsed < this.fogUntil;
+      const classificationMatches = this.isWithinTolerance(measuredWidth) === this.part.withinSpec;
+      const accurateMeasurement = error <= this.level.accuracy;
+      const inTargetBand = this.isWithinTolerance(this.caliper.gap);
       ui.level.innerHTML = `${String(levelNumber).padStart(2, "0")} <span>/ 05</span>`;
       ui.progress.innerHTML = LEVELS.map((_, index) => `<span class="${index < this.levelIndex ? "done" : index === this.levelIndex ? "current" : ""}"></span>`).join("");
       ui.progress.setAttribute("aria-valuenow", String(this.levelIndex));
@@ -824,9 +854,11 @@
       updateProgressBar(ui.timerBar, this.remaining, this.level.seconds);
       ui.strikes.textContent = Array.from({ length: MAX_MISTAKES }, (_, index) => index < MAX_MISTAKES - this.mistakes ? "●" : "○").join(" ");
       ui.strikes.setAttribute("aria-label", `${MAX_MISTAKES - this.mistakes} mistakes remaining`);
-      ui.range.textContent = `${formatMm(this.level.nominal - this.level.tolerance)} — ${formatMm(this.level.nominal + this.level.tolerance)}`;
-      ui.nominal.textContent = `${formatMm(this.level.nominal)} mm`;
-      ui.tolerance.textContent = `±${formatMm(this.level.tolerance)} mm`;
+      ui.range.innerHTML = `${formatPreciseMm(this.part.minimumWidth)} — ${formatPreciseMm(this.part.maximumWidth)} <small>mm</small>`;
+      ui.targetWidth.textContent = `${formatMm(this.part.targetWidth)} mm`;
+      ui.minimumWidth.textContent = `${formatPreciseMm(this.part.minimumWidth)} mm`;
+      ui.maximumWidth.textContent = `${formatPreciseMm(this.part.maximumWidth)} mm`;
+      ui.tolerance.textContent = `±${formatPreciseMm(this.level.tolerance)} mm`;
       ui.jaw.textContent = `${formatMm(this.caliper.gap)} mm`;
       ui.nodeAValue.textContent = `${formatMm(this.caliper.nodeA)} mm`;
       ui.nodeBValue.textContent = `${formatMm(this.caliper.nodeB)} mm`;
@@ -844,25 +876,37 @@
       ui.toleranceTrack.setAttribute("aria-valuemax", formatMm(this.level.nominal + 1));
       ui.toleranceTrack.setAttribute("aria-valuenow", formatMm(this.caliper.gap));
       ui.toleranceTrack.setAttribute("aria-valuetext", `${formatMm(this.caliper.gap)} mm; target ${ui.range.textContent} mm`);
-      ui.accuracyValue.textContent = this.caliper.measured
-        ? `${this.caliper.lastAccurate ? "VERIFIED" : "MISALIGNED"} · ${accuracyPercent}%`
-        : `${accurateContact ? "CONTACT READY" : "ADJUST"} · ${accuracyPercent}%`;
+      ui.accuracyValue.textContent = readingObscured
+        ? "WIPE GLASS"
+        : this.caliper.measured
+          ? `${this.caliper.lastAccurate ? "VERIFIED" : "MISALIGNED"} · ${accuracyPercent}%`
+          : `${accurateMeasurement ? "CONTACT READY" : "ADJUST"} · ${accuracyPercent}%`;
       const signedError = (error) => `${error > 0 ? "+" : ""}${error.toFixed(2)}`;
-      ui.accuracyDetail.textContent = `A ${signedError(contactErrors.a)} mm · B ${signedError(contactErrors.b)} mm · limit ±${formatMm(this.level.accuracy)} mm`;
-      updateProgressBar(ui.accuracyBar, accuracyPercent, 100);
-      ui.accuracyTrack.classList.toggle("is-good", accurateContact);
-      ui.accuracyTrack.classList.toggle("is-poor", !accurateContact);
+      ui.accuracyDetail.textContent = readingObscured
+        ? "Measurement hidden until the scale is wiped."
+        : `Δ ${signedError(difference)} mm · A ${signedError(contactErrors.a)} · B ${signedError(contactErrors.b)} mm · max error ${formatPreciseMm(this.level.accuracy)} mm`;
+      updateProgressBar(ui.accuracyBar, readingObscured ? 0 : accuracyPercent, 100);
+      ui.accuracyTrack.classList.toggle("is-good", !readingObscured && accurateMeasurement);
+      ui.accuracyTrack.classList.toggle("is-poor", !readingObscured && !accurateMeasurement);
 
       ui.caliperStatusIndicator.className = "caliper-status-row";
       if (this.caliper.measured) {
-        ui.caliperStatusValue.textContent = this.caliper.lastAccurate ? "LOCKED · VERIFIED" : "LOCKED · MISALIGNED";
+        ui.caliperStatusValue.textContent = !this.caliper.lastAccurate
+          ? "LOCKED · MISALIGNED"
+          : classificationMatches
+            ? "LOCKED · VERIFIED"
+            : "LOCKED · AMBIGUOUS";
         ui.caliperStatusDetail.textContent = `Reading ${formatMm(this.caliper.reading)} mm`;
-        ui.caliperStatusIndicator.classList.add(this.caliper.lastAccurate ? "is-ready" : "is-error");
+        ui.caliperStatusIndicator.classList.add(!this.caliper.lastAccurate
+          ? "is-error"
+          : classificationMatches
+            ? "is-ready"
+            : "is-warning");
       } else if (this.elapsed < this.fogUntil) {
         ui.caliperStatusValue.textContent = "GLASS OBSCURED";
         ui.caliperStatusDetail.textContent = "Wipe the scale before measuring.";
         ui.caliperStatusIndicator.classList.add("is-warning");
-      } else if (accurateContact) {
+      } else if (accurateMeasurement) {
         ui.caliperStatusValue.textContent = "CONTACT READY";
         ui.caliperStatusDetail.textContent = "Both nodes meet the part edges.";
         ui.caliperStatusIndicator.classList.add("is-ready");
@@ -895,18 +939,28 @@
 
       if (this.caliper.measured) {
         ui.reading.innerHTML = `${formatMm(this.caliper.reading)}<small> mm</small>`;
-        ui.readingState.textContent = this.caliper.lastInsideSpec ? "IN TOLERANCE" : "OUT OF SPEC";
+        ui.readingState.textContent = this.caliper.lastInsideSpec ? "IN TOLERANCE" : "OUT OF TOLERANCE";
         ui.readingState.className = `reading-state ${this.caliper.lastInsideSpec ? "in-spec" : "out-spec"}`;
         ui.hint.textContent = this.caliper.lastAccurate
-          ? "Reading locked. Sort this casting."
-          : "Node contact is off. Press R to reset and realign.";
-      } else {
+          ? classificationMatches
+            ? "Reading locked. Sort this casting."
+            : "Reading conflicts with the part tolerance. Press R to remeasure."
+          : error > this.level.accuracy
+            ? "Measurement exceeds the accuracy limit. Press R to realign."
+            : "Reading disagrees with the part tolerance. Press R to remeasure.";
+        ui.measurementDifference.textContent = `${signedError(difference)} mm`;
+      } else if (readingObscured) {
         ui.reading.innerHTML = "—<small> mm</small>";
-        ui.readingState.textContent = "AWAITING";
+        ui.readingState.textContent = "OBSCURED";
         ui.readingState.className = "reading-state";
-        ui.hint.textContent = this.elapsed < this.fogUntil
-          ? "Glass is wet. Wipe it clear to read the scale."
-          : "Align Nodes A and B with the part edges.";
+        ui.hint.textContent = "Glass is wet. Wipe it clear to read the scale.";
+        ui.measurementDifference.textContent = "— mm";
+      } else {
+        ui.reading.innerHTML = `${formatMm(measuredWidth)}<small> mm</small>`;
+        ui.readingState.textContent = "LIVE";
+        ui.readingState.className = "reading-state";
+        ui.hint.textContent = "Align Nodes A and B with the part edges.";
+        ui.measurementDifference.textContent = `${signedError(difference)} mm`;
       }
       this.refreshHazard();
     }
@@ -1628,7 +1682,7 @@
     }
 
     drawPart(time) {
-      const actualWidth = this.part.width * PIXELS_PER_MM;
+      const actualWidth = this.part.exactWidth * PIXELS_PER_MM;
       const x = ANCHOR_X + PART_START_MM * PIXELS_PER_MM;
       const y = 299;
       const breath = Math.sin(time * 4) * 0.025 + 0.975;

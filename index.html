@@ -230,21 +230,27 @@
                 <div class="tolerance-scale-labels"><span>LOW</span><span>NOMINAL</span><span>HIGH</span></div>
               </div>
               <div class="order-meta">
-                <span>NOMINAL <b id="nominalValue">18.0 mm</b></span>
-                <span>TOLERANCE <b id="toleranceValue">±0.5 mm</b></span>
+                <span>TARGET <b id="targetWidthValue">18.0 mm</b></span>
+                <span>MINIMUM <b id="minimumWidthValue">17.50 mm</b></span>
+                <span>MAXIMUM <b id="maximumWidthValue">18.50 mm</b></span>
+                <span>TOLERANCE <b id="toleranceValue">±0.50 mm</b></span>
               </div>
             </div>
             <div class="part-readout">
-              <span class="order-caption">CALIPER READING</span>
+              <span class="order-caption">ACTUAL MEASURED WIDTH</span>
               <div class="reading-row">
                 <strong id="readingValue">—<small> mm</small></strong>
                 <span class="reading-state" id="readingState">AWAITING</span>
+              </div>
+              <div class="measurement-difference">
+                <span>MEASUREMENT DIFFERENCE</span>
+                <strong id="measurementDifference">— mm</strong>
               </div>
               <p id="measurementHint">Set the jaws to touch both edges.</p>
               <div class="accuracy-meter">
                 <div class="accuracy-meter-heading"><span>MEASUREMENT ACCURACY</span><strong id="accuracyValue">ALIGN JAWS</strong></div>
                 <div class="metric-track accuracy-track" id="accuracyTrack" role="progressbar" aria-label="Measurement accuracy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="accuracyBar"></i></div>
-                <span class="accuracy-detail" id="accuracyDetail">Target contact error: ±0.3 mm</span>
+                <span class="accuracy-detail" id="accuracyDetail">Node contact error and width difference are included.</span>
               </div>
             </div>
           </section>
