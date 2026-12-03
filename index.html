@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#171a19">
+    <title>CINDER-HEARTH CALIPER</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Cinder-Hearth Caliper home">
+          <span class="brand-mark" aria-hidden="true">CH</span>
+          <span>
+            <span class="brand-name">CINDER-HEARTH</span>
+            <span class="brand-subtitle">CALIPER WORKS · SHIFT 07</span>
+          </span>
+        </a>
+        <div class="topbar-right">
+          <span class="shift-indicator"><i aria-hidden="true"></i> FOUNDRY ONLINE</span>
+          <button class="icon-button" id="restartButton" type="button" title="Restart run (R)" aria-label="Restart run">↻</button>
+        </div>
+      </header>
+
+      <section class="dashboard" aria-label="Run statistics">
+        <div class="stat-card level-stat">
+          <span class="stat-label">CURRENT SHIFT</span>
+          <strong id="levelValue">01 <span>/ 05</span></strong>
+          <div class="level-progress" id="levelProgress" aria-label="Level progress"></div>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">TIME REMAINING</span>
+          <strong class="timer-value" id="timerValue">01:15</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">HEARTH SCORE</span>
+          <strong id="scoreValue">000000</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">GOOD PARTS</span>
+          <strong id="partsValue">00 <span>/ 06</span></strong>
+        </div>
+        <div class="stat-card strikes-card">
+          <span class="stat-label">MIS-SORTS</span>
+          <strong id="strikesValue" aria-label="Three mistakes remaining">● ● ●</strong>
+        </div>
+      </section>
+
+      <section class="work-area" aria-label="Caliper workbench">
+        <div class="canvas-wrap">
+          <canvas id="gameCanvas" width="960" height="520" aria-label="Foundry workbench. Drag the caliper's moving jaw to measure each part."></canvas>
+          <div class="game-overlay" id="gameOverlay">
+            <div class="overlay-panel">
+              <span class="overlay-kicker" id="overlayKicker">PRECISION FOUNDRY · EST. 1894</span>
+              <h1 id="overlayTitle">CINDER-HEARTH<br><em>CALIPER</em></h1>
+              <p id="overlayMessage">The furnace is hot and the line is moving. Measure each casting, then sort it inside or outside spec.</p>
+              <button class="primary-button" id="overlayButton" type="button">BEGIN SHIFT <span aria-hidden="true">→</span></button>
+              <span class="overlay-footnote">5 SHIFTS · 3 MISTAKES ALLOWED · NO ROOM FOR GUESSWORK</span>
+            </div>
+          </div>
+          <div class="canvas-corner-note" aria-hidden="true">LIVE PRESS · BAY 03</div>
+        </div>
+
+        <aside class="work-sidebar">
+          <section class="spec-panel">
+            <div class="section-heading">
+              <span class="section-index">01</span>
+              <h2>WORK ORDER</h2>
+            </div>
+            <div class="work-order">
+              <span class="order-caption">ACCEPTABLE WIDTH</span>
+              <strong id="specRange">17.5 — 18.5 <small>mm</small></strong>
+              <div class="order-meta">
+                <span>NOMINAL <b id="nominalValue">18.0 mm</b></span>
+                <span>TOLERANCE <b id="toleranceValue">±0.5 mm</b></span>
+              </div>
+            </div>
+            <div class="part-readout">
+              <span class="order-caption">CALIPER READING</span>
+              <div class="reading-row">
+                <strong id="readingValue">—<small> mm</small></strong>
+                <span class="reading-state" id="readingState">AWAITING</span>
+              </div>
+              <p id="measurementHint">Set the jaws to touch both edges.</p>
+            </div>
+          </section>
+
+          <section class="caliper-panel">
+            <div class="section-heading">
+              <span class="section-index">02</span>
+              <h2>JAW CONTROL</h2>
+              <span class="caliper-value" id="jawValue">18.0 mm</span>
+            </div>
+            <div class="adjust-controls">
+              <button class="adjust-button" type="button" data-adjust="-0.5" aria-label="Close jaw by 0.5 millimeters">−<small>0.5</small></button>
+              <button class="adjust-button" type="button" data-adjust="-0.1" aria-label="Close jaw by 0.1 millimeters">−<small>0.1</small></button>
+              <button class="adjust-button" type="button" data-adjust="0.1" aria-label="Open jaw by 0.1 millimeters">+<small>0.1</small></button>
+              <button class="adjust-button" type="button" data-adjust="0.5" aria-label="Open jaw by 0.5 millimeters">+<small>0.5</small></button>
+            </div>
+            <div class="action-controls">
+              <button class="measure-button" id="measureButton" type="button"><span>MEASURE</span><kbd>SPACE</kbd></button>
+              <div class="sort-controls">
+                <button class="sort-button accept-button" id="acceptButton" type="button"><span>✓</span> ACCEPT <kbd>A</kbd></button>
+                <button class="sort-button reject-button" id="rejectButton" type="button"><span>×</span> REJECT <kbd>D</kbd></button>
+              </div>
+              <button class="wipe-button" id="wipeButton" type="button"><span aria-hidden="true">✦</span> WIPE WATER FROM GLASS <kbd>W</kbd></button>
+            </div>
+          </section>
+
+          <section class="hazard-panel" aria-live="polite">
+            <div class="section-heading">
+              <span class="section-index">03</span>
+              <h2>HEARTH CONDITIONS</h2>
+            </div>
+            <div class="hazard-status" id="hazardStatus">
+              <span class="hazard-icon" id="hazardIcon" aria-hidden="true">⌁</span>
+              <div>
+                <strong id="hazardTitle">CALM AIR</strong>
+                <p id="hazardMessage">Keep an eye on the coals.</p>
+              </div>
+              <span class="hazard-countdown" id="hazardCountdown">—</span>
+            </div>
+          </section>
+          <p class="controls-hint">DRAG THE MOVING JAW · ← → FINE ADJUST · SHIFT + ← → COARSE</p>
+        </aside>
+      </section>
+
+      <footer class="footer-bar">
+        <span><i class="footer-dot" aria-hidden="true"></i> PRECISION IS THE DIFFERENCE BETWEEN IRON AND SCRAP.</span>
+        <span>CALIPER Mk. IV <b>·</b> 0.1 mm VERNIER</span>
+      </footer>
+    </main>
+    <script src="game.js"></script>
+  </body>
+</html>
