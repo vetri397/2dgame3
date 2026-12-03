@@ -104,12 +104,12 @@
           <p class="dialog-intro">Every room has a different rhythm. Select a shift to start there.</p>
           <div class="level-card-list">
             <button class="level-card" type="button" data-level="0"><span class="level-card-number">01</span><span><strong>THE BLACKSMITH APPRENTICE</strong><small>EASY <i>·</i> ±0.50 mm <i>·</i> 4 castings</small></span><b>→</b></button>
-            <button class="level-card" type="button" data-level="1"><span class="level-card-number">02</span><span><strong>QUENCHWORKS</strong><small>±0.40 mm <i>·</i> 7 castings <i>·</i> Steady</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="1" disabled aria-disabled="true" aria-describedby="levelTwoLockNote"><span class="level-card-number">02</span><span><strong>FLOODED FOUNDRY</strong><small>HARD <i>·</i> ±0.22 mm <i>·</i> 8 castings</small><span class="level-lock-note" id="levelTwoLockNote">LOCKED · CLEAR THE APPRENTICE SHIFT</span></span><b>→</b></button>
             <button class="level-card" type="button" data-level="2"><span class="level-card-number">03</span><span><strong>HAMMER GALLERY</strong><small>±0.35 mm <i>·</i> 8 castings <i>·</i> Demanding</small></span><b>→</b></button>
             <button class="level-card" type="button" data-level="3"><span class="level-card-number">04</span><span><strong>DROWNED FOUNDRY</strong><small>±0.30 mm <i>·</i> 9 castings <i>·</i> Severe</small></span><b>→</b></button>
             <button class="level-card" type="button" data-level="4"><span class="level-card-number">05</span><span><strong>THE DEEP HEARTH</strong><small>±0.25 mm <i>·</i> 10 castings <i>·</i> Masterwork</small></span><b>→</b></button>
           </div>
-          <p class="dialog-footnote">All five shifts remain available. Your run continues through later workshops.</p>
+          <p class="dialog-footnote">Clear the Apprentice shift to unlock the Flooded Foundry. Later workshops remain selectable.</p>
         </dialog>
 
         <dialog class="menu-dialog info-dialog" id="howToPlayDialog" aria-labelledby="howToPlayTitle">
@@ -231,7 +231,7 @@
 
       <section class="work-area" aria-label="Caliper workbench">
         <div class="canvas-wrap">
-          <canvas id="gameCanvas" width="960" height="520" aria-label="Interactive two-node vernier caliper. Drag Node A or Node B independently along the main scale; the distance between them is displayed dynamically." aria-describedby="controlsHint"></canvas>
+          <canvas id="gameCanvas" width="960" height="520" aria-label="Interactive vernier caliper. Drag the active measurement nodes independently along the main scale." aria-describedby="controlsHint"></canvas>
           <div class="game-overlay hidden" id="gameOverlay" aria-hidden="true">
             <div class="overlay-panel">
               <span class="overlay-kicker" id="overlayKicker">PRECISION FOUNDRY · EST. 1894</span>
@@ -246,7 +246,7 @@
 
         <aside class="work-sidebar">
           <section class="tutorial-panel" id="tutorialPanel" aria-live="polite" hidden>
-            <div class="tutorial-heading"><span>THE BLACKSMITH APPRENTICE</span><strong id="tutorialStep">STEP 1 / 4</strong></div>
+            <div class="tutorial-heading"><span id="tutorialHeading">THE BLACKSMITH APPRENTICE</span><strong id="tutorialStep">STEP 1 / 4</strong></div>
             <p id="tutorialInstruction">Node A sets the left jaw. Move it right to the part's left edge by dragging, or press A then →.</p>
           </section>
           <section class="spec-panel">
@@ -275,6 +275,11 @@
                 <span>MAXIMUM <b id="maximumWidthValue">18.50 mm</b></span>
                 <span>TOLERANCE <b id="toleranceValue">±0.50 mm</b></span>
               </div>
+              <div class="secondary-spec" id="secondarySpec" hidden>
+                <div><span class="order-caption">SECONDARY SHOULDER WIDTH</span><b id="secondaryRange">— mm</b></div>
+                <span>TARGET <b id="secondaryTargetWidth">— mm</b></span>
+                <span>TOLERANCE <b id="secondaryTolerance">— mm</b></span>
+              </div>
             </div>
             <div class="part-readout">
               <span class="order-caption">ACTUAL MEASURED WIDTH</span>
@@ -285,6 +290,11 @@
               <div class="measurement-difference">
                 <span>MEASUREMENT DIFFERENCE</span>
                 <strong id="measurementDifference">— mm</strong>
+              </div>
+              <div class="secondary-measurement" id="secondaryMeasurement" hidden>
+                <span>SECONDARY C–D <strong id="secondaryReading">— mm</strong></span>
+                <span class="reading-state" id="secondaryReadingState">LIVE</span>
+                <small>Δ <b id="secondaryDifference">— mm</b></small>
               </div>
               <p id="measurementHint">Set the jaws to touch both edges.</p>
               <div class="accuracy-meter">
@@ -298,15 +308,21 @@
           <section class="caliper-panel">
             <div class="section-heading">
               <span class="section-index">02</span>
-              <h2>TWO-NODE CALIPER</h2>
+              <h2 id="caliperHeading">TWO-NODE CALIPER</h2>
               <span class="caliper-value" id="jawValue" aria-label="Distance between nodes A and B">18.0 mm</span>
             </div>
-            <div class="node-selectors" role="group" aria-label="Select adjustable measurement node">
+            <div class="node-selectors" id="nodeSelectors" role="group" aria-label="Select adjustable measurement node">
               <button class="node-selector" id="nodeAButton" type="button" aria-pressed="false">
                 <span>NODE A</span><strong id="nodeAValue">7.0 mm</strong>
               </button>
               <button class="node-selector is-selected" id="nodeBButton" type="button" aria-pressed="true">
                 <span>NODE B</span><strong id="nodeBValue">25.0 mm</strong>
+              </button>
+              <button class="node-selector additional-node" id="nodeCButton" type="button" aria-pressed="false" hidden>
+                <span>NODE C</span><strong id="nodeCValue">7.0 mm</strong>
+              </button>
+              <button class="node-selector additional-node" id="nodeDButton" type="button" aria-pressed="false" hidden>
+                <span>NODE D</span><strong id="nodeDValue">19.0 mm</strong>
               </button>
             </div>
             <div class="adjust-controls">
@@ -349,7 +365,7 @@
               <span class="water-level-status" id="waterLevelStatus">CHANNELS STEADY</span>
             </div>
           </section>
-          <p class="controls-hint" id="controlsHint">DRAG EITHER NODE · A / B SELECT · ← → ADJUST · R RESET</p>
+          <p class="controls-hint" id="controlsHint">DRAG NODES · A / B SELECT · ← → ADJUST · R RESET</p>
         </aside>
       </section>
 

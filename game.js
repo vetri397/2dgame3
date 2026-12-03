@@ -17,7 +17,8 @@
     rejected: { x: 772, y: 402, width: 164, height: 48, label: "REJECTED PARTS", color: "#939589" }
   };
   const SORTING_ZONE_IDS = ["accepted", "rejected"];
-  const CALIPER_NODES = ["a", "b"];
+  const CALIPER_NODES = ["a", "b", "c", "d"];
+  const UNLOCK_STORAGE_KEY = "cinderHearthUnlockedLevel";
   const PART_CONVEYOR = { x: 192, y: 420, width: 576, height: 34 };
   const PART_PALETTES = {
     rod: ["#666c68", "#c3c4b8", "#68706c", "#93968b", "#4b514f"],
@@ -39,7 +40,23 @@
       partTypes: ["rod", "strip"],
       waterBase: 18
     },
-    { name: "QUENCHWORKS", difficulty: "STEADY", tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
+    {
+      name: "FLOODED FOUNDRY",
+      difficulty: "HARD",
+      tolerance: 0.22,
+      accuracy: 0.12,
+      quota: 8,
+      seconds: 82,
+      firstHazardAt: 6.5,
+      hazardInterval: 7.5,
+      waterBase: 48,
+      waterSurge: 34,
+      draftNudge: 0.32,
+      draftInterval: 0.3,
+      partEntryDuration: 0.42,
+      multiNode: true,
+      partTypes: ["plate", "bar", "irregular"]
+    },
     { name: "HAMMER GALLERY", difficulty: "DEMANDING", tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
     { name: "DROWNED FOUNDRY", difficulty: "SEVERE", tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
     { name: "THE DEEP HEARTH", difficulty: "MASTERWORK", tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
@@ -115,18 +132,18 @@
       featureX: 528
     },
     {
-      name: "QUENCHWORKS",
-      forge: { x: 714, y: 64, width: 210, height: 241 },
-      bellows: { x: 91, y: 183, scale: 0.88 },
-      anvil: { x: 194, y: 379, scale: 1.05 },
-      rack: { x: 295, y: 207, width: 136 },
-      console: { x: 590, y: 147 },
-      gantry: { x: 402, y: 59, width: 270 },
-      platformY: 405,
-      channelY: 458,
-      channels: [{ x: 20, width: 264 }, { x: 535, width: 405 }],
-      feature: "quench",
-      featureX: 461
+      name: "FLOODED FOUNDRY",
+      forge: { x: 727, y: 67, width: 202, height: 234 },
+      bellows: { x: 74, y: 191, scale: 1.02 },
+      anvil: { x: 158, y: 375, scale: 0.98 },
+      rack: { x: 292, y: 183, width: 151 },
+      console: { x: 591, y: 146 },
+      gantry: { x: 426, y: 56, width: 276 },
+      platformY: 411,
+      channelY: 448,
+      channels: [{ x: 0, width: 302 }, { x: 476, width: 484 }],
+      feature: "pipes",
+      featureX: 397
     },
     {
       name: "HAMMER GALLERY",
@@ -194,6 +211,10 @@
     minimumWidth: $("#minimumWidthValue"),
     maximumWidth: $("#maximumWidthValue"),
     tolerance: $("#toleranceValue"),
+    secondarySpec: $("#secondarySpec"),
+    secondaryRange: $("#secondaryRange"),
+    secondaryTargetWidth: $("#secondaryTargetWidth"),
+    secondaryTolerance: $("#secondaryTolerance"),
     toleranceTrack: $("#toleranceTrack"),
     toleranceSafeZone: $("#toleranceSafeZone"),
     toleranceMarker: $("#toleranceMarker"),
@@ -205,8 +226,14 @@
     jaw: $("#jawValue"),
     nodeAButton: $("#nodeAButton"),
     nodeBButton: $("#nodeBButton"),
+    nodeSelectors: $("#nodeSelectors"),
+    nodeCButton: $("#nodeCButton"),
+    nodeDButton: $("#nodeDButton"),
     nodeAValue: $("#nodeAValue"),
     nodeBValue: $("#nodeBValue"),
+    nodeCValue: $("#nodeCValue"),
+    nodeDValue: $("#nodeDValue"),
+    caliperHeading: $("#caliperHeading"),
     accuracyValue: $("#accuracyValue"),
     accuracyTrack: $("#accuracyTrack"),
     accuracyBar: $("#accuracyBar"),
@@ -232,6 +259,13 @@
     hazardTitle: $("#hazardTitle"),
     hazardMessage: $("#hazardMessage"),
     hazardCountdown: $("#hazardCountdown"),
+    secondaryMeasurement: $("#secondaryMeasurement"),
+    secondaryReading: $("#secondaryReading"),
+    secondaryReadingState: $("#secondaryReadingState"),
+    secondaryDifference: $("#secondaryDifference"),
+    controlsHint: $("#controlsHint"),
+    levelTwoLockNote: $("#levelTwoLockNote"),
+    levelTwoButton: $('[data-level="1"]'),
     mainMenu: $("#mainMenu"),
     playButton: $("#playGameButton"),
     levelSelectButton: $("#levelSelectButton"),
@@ -247,6 +281,7 @@
     motion: $("#motionSetting"),
     contrast: $("#contrastSetting"),
     tutorialPanel: $("#tutorialPanel"),
+    tutorialHeading: $("#tutorialHeading"),
     tutorialStep: $("#tutorialStep"),
     tutorialInstruction: $("#tutorialInstruction"),
     tutorialStepCounter: $("#tutorialStepCounter"),
@@ -343,6 +378,36 @@
       const type = availableTypes[Math.floor(Math.random() * availableTypes.length)];
       const targetWidth = roundedTenth(randomBetween(type.minimumTarget, type.maximumTarget));
       const tolerance = level.tolerance;
+      const primary = this.generateDimension(targetWidth, tolerance);
+      const part = {
+        type: type.id,
+        typeName: level.multiNode ? `TWIN-WIDTH ${type.name}` : type.name,
+        exactWidth: primary.exactWidth,
+        targetWidth,
+        tolerance,
+        minimumWidth: targetWidth - tolerance,
+        maximumWidth: targetWidth + tolerance,
+        primaryWithinSpec: primary.withinSpec,
+        withinSpec: primary.withinSpec,
+        serial: Math.floor(randomBetween(1042, 9891))
+      };
+
+      if (level.multiNode) {
+        const secondaryTargetWidth = roundedTenth(targetWidth - randomBetween(2.5, 4));
+        const secondary = this.generateDimension(secondaryTargetWidth, tolerance);
+        part.secondaryExactWidth = secondary.exactWidth;
+        part.secondaryTargetWidth = secondaryTargetWidth;
+        part.secondaryTolerance = tolerance;
+        part.secondaryMinimumWidth = secondaryTargetWidth - tolerance;
+        part.secondaryMaximumWidth = secondaryTargetWidth + tolerance;
+        part.secondaryWithinSpec = secondary.withinSpec;
+        part.withinSpec = primary.withinSpec && secondary.withinSpec;
+      }
+
+      return part;
+    }
+
+    static generateDimension(targetWidth, tolerance) {
       const minimumWidth = targetWidth - tolerance;
       const maximumWidth = targetWidth + tolerance;
       const generateInSpec = Math.random() < 0.64;
@@ -352,15 +417,12 @@
         : randomBetween(tolerance + 0.38, tolerance + 1.2);
       const exactWidth = roundedTenth(targetWidth + direction * offset);
       return {
-        type: type.id,
-        typeName: type.name,
         exactWidth,
         targetWidth,
         tolerance,
         minimumWidth,
         maximumWidth,
-        withinSpec: exactWidth >= minimumWidth && exactWidth <= maximumWidth,
-        serial: Math.floor(randomBetween(1042, 9891)),
+        withinSpec: exactWidth >= minimumWidth && exactWidth <= maximumWidth
       };
     }
   }
@@ -369,13 +431,24 @@
     constructor() {
       this.nodeA = PART_START_MM;
       this.nodeB = PART_START_MM + 18;
+      this.nodeC = PART_START_MM;
+      this.nodeD = PART_START_MM + 12;
       this.selectedNode = "B";
       this.measured = false;
       this.reading = null;
+      this.secondaryReading = null;
     }
 
     get gap() {
       return roundedTenth(this.nodeB - this.nodeA);
+    }
+
+    get secondaryGap() {
+      return roundedTenth(this.nodeD - this.nodeC);
+    }
+
+    getNode(node) {
+      return this[`node${node}`];
     }
 
     selectNode(node) {
@@ -384,26 +457,32 @@
 
     setNode(node, position) {
       if (this.measured) return;
-      if (node === "A") {
-        const min = Math.max(0, this.nodeB - MAX_JAW);
-        const max = this.nodeB - MIN_JAW;
-        this.nodeA = roundedTenth(clamp(position, min, max));
+      if (node === "A" || node === "C") {
+        const opposingNode = node === "A" ? "B" : "D";
+        const min = Math.max(0, this.getNode(opposingNode) - MAX_JAW);
+        const max = this.getNode(opposingNode) - MIN_JAW;
+        this[`node${node}`] = roundedTenth(clamp(position, min, max));
         return;
       }
-      const min = this.nodeA + MIN_JAW;
-      const max = Math.min(this.nodeA + MAX_JAW, MAX_SCALE_MM);
-      this.nodeB = roundedTenth(clamp(position, min, max));
+      const opposingNode = node === "B" ? "A" : "C";
+      const min = this.getNode(opposingNode) + MIN_JAW;
+      const max = Math.min(this.getNode(opposingNode) + MAX_JAW, MAX_SCALE_MM);
+      this[`node${node}`] = roundedTenth(clamp(position, min, max));
     }
 
     adjust(amount) {
       if (this.measured) return;
-      const position = this.selectedNode === "A" ? this.nodeA : this.nodeB;
+      const position = this.getNode(this.selectedNode);
       this.setNode(this.selectedNode, position + amount);
     }
 
-    reset(nominal) {
+    reset(nominal, secondaryNominal = null) {
       this.nodeA = PART_START_MM;
       this.nodeB = PART_START_MM + nominal;
+      this.nodeC = secondaryNominal === null
+        ? PART_START_MM
+        : PART_START_MM + (nominal - secondaryNominal) / 2;
+      this.nodeD = this.nodeC + (secondaryNominal ?? 12);
       this.selectedNode = "B";
       this.release();
     }
@@ -412,11 +491,13 @@
       if (this.measured) return;
       this.measured = true;
       this.reading = roundedTenth(this.gap);
+      this.secondaryReading = roundedTenth(this.secondaryGap);
     }
 
     release() {
       this.measured = false;
       this.reading = null;
+      this.secondaryReading = null;
     }
   }
 
@@ -425,6 +506,7 @@
       this.caliper = new Caliper();
       this.levelIndex = 0;
       this.level = LEVELS[0];
+      this.highestUnlockedLevel = this.loadHighestUnlockedLevel();
       this.status = "menu";
       this.score = 0;
       this.goodParts = 0;
@@ -440,13 +522,18 @@
       this.partDelivered = false;
       this.zonePulse = null;
       this.part = PartFactory.create(this.level);
-      this.caliper.reset(this.part.targetWidth);
-      this.jawVisual = { a: this.caliper.nodeA, b: this.caliper.nodeB };
+      this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
+      this.jawVisual = {
+        a: this.caliper.nodeA,
+        b: this.caliper.nodeB,
+        c: this.caliper.nodeC,
+        d: this.caliper.nodeD
+      };
       this.elapsed = 0;
       this.remaining = this.level.seconds;
       this.waterLevel = this.level.waterBase;
       this.hazard = null;
-      this.nextHazardAt = 8;
+      this.nextHazardAt = this.level.firstHazardAt ?? 8;
       this.hazardNumber = 0;
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
@@ -465,9 +552,32 @@
       ui.overlay.setAttribute("aria-hidden", "true");
       document.body.classList.add("menu-open");
       this.bindEvents();
+      this.refreshLevelSelection();
       this.syncSoundButtons();
       this.refreshUI();
       requestAnimationFrame((time) => this.frame(time));
+    }
+
+    loadHighestUnlockedLevel() {
+      const saved = Number(window.localStorage.getItem(UNLOCK_STORAGE_KEY));
+      return Number.isInteger(saved) && saved >= 1
+        ? clamp(saved, 1, LEVELS.length)
+        : 1;
+    }
+
+    refreshLevelSelection() {
+      const locked = this.highestUnlockedLevel < 2;
+      ui.levelTwoButton.disabled = locked;
+      ui.levelTwoButton.setAttribute("aria-disabled", String(locked));
+      ui.levelTwoButton.classList.toggle("is-locked", locked);
+      ui.levelTwoLockNote.hidden = !locked;
+    }
+
+    unlockLevel(levelNumber) {
+      if (levelNumber <= this.highestUnlockedLevel) return;
+      this.highestUnlockedLevel = Math.min(levelNumber, LEVELS.length);
+      window.localStorage.setItem(UNLOCK_STORAGE_KEY, String(this.highestUnlockedLevel));
+      this.refreshLevelSelection();
     }
 
     makeEmber() {
@@ -610,23 +720,23 @@
           this.refreshUI();
         });
       });
-      ui.nodeAButton.addEventListener("click", () => {
-        this.caliper.selectNode("A");
-        this.refreshUI();
-      });
-      ui.nodeBButton.addEventListener("click", () => {
-        this.caliper.selectNode("B");
-        this.refreshUI();
+      [["A", ui.nodeAButton], ["B", ui.nodeBButton], ["C", ui.nodeCButton], ["D", ui.nodeDButton]].forEach(([node, button]) => {
+        button.addEventListener("click", () => {
+          if ((node === "C" || node === "D") && !this.level.multiNode) return;
+          this.caliper.selectNode(node);
+          this.refreshUI();
+        });
       });
 
       canvas.addEventListener("pointerdown", (event) => {
         if (this.status !== "playing" || this.caliper.measured) return;
         const point = this.canvasPoint(event);
         if (point.y <= 180 || point.y >= 444) return;
-        const nodes = [
-          { id: "A", x: ANCHOR_X + this.caliper.nodeA * PIXELS_PER_MM + 5 },
-          { id: "B", x: ANCHOR_X + this.caliper.nodeB * PIXELS_PER_MM + 5 }
-        ];
+        const activeNodes = this.level.multiNode ? CALIPER_NODES : CALIPER_NODES.slice(0, 2);
+        const nodes = activeNodes.map((node) => ({
+          id: node.toUpperCase(),
+          x: ANCHOR_X + this.caliper.getNode(node.toUpperCase()) * PIXELS_PER_MM + 5
+        }));
         const node = nodes
           .filter((candidate) => Math.abs(point.x - candidate.x) < 37)
           .sort((left, right) => Math.abs(point.x - left.x) - Math.abs(point.x - right.x))[0];
@@ -635,7 +745,7 @@
         this.caliper.selectNode(node.id);
         this.dragOffsetX = point.x - node.x;
         canvas.setPointerCapture(event.pointerId);
-        const previousPosition = node.id === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+        const previousPosition = this.caliper.getNode(node.id);
         this.caliper.setNode(node.id, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
         this.noteTutorialAdjustment(node.id, previousPosition);
         this.refreshUI();
@@ -643,7 +753,7 @@
       canvas.addEventListener("pointermove", (event) => {
         if (!this.draggingNode) return;
         const point = this.canvasPoint(event);
-        const previousPosition = this.draggingNode === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+        const previousPosition = this.caliper.getNode(this.draggingNode);
         this.caliper.setNode(this.draggingNode, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
         this.noteTutorialAdjustment(this.draggingNode, previousPosition);
         this.refreshUI();
@@ -670,8 +780,8 @@
         }
         if (["arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
         if (key === "r") this.resetMeasurement();
-        if (key === "a") this.caliper.selectNode("A");
-        if (key === "b") this.caliper.selectNode("B");
+        if (["a", "b"].includes(key)) this.caliper.selectNode(key.toUpperCase());
+        if (this.level.multiNode && ["c", "d"].includes(key)) this.caliper.selectNode(key.toUpperCase());
         if (key === " " || (key === "enter" && !this.caliper.measured)) this.measure();
         if (key === "enter" && this.caliper.measured) this.sort(true);
         if (key === "d") this.sort(false);
@@ -995,6 +1105,10 @@
     }
 
     beginRun(levelIndex) {
+      if (levelIndex === 1 && this.highestUnlockedLevel < 2) {
+        this.openDialog(ui.levelDialog);
+        return;
+      }
       [ui.levelDialog, ui.howToPlayDialog, ui.settingsDialog].forEach((dialog) => {
         if (dialog.open) dialog.close();
       });
@@ -1094,7 +1208,7 @@
 
     resetMeasurement() {
       if (this.status !== "playing" || this.sorting) return;
-      this.caliper.reset(this.part.targetWidth);
+      this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
       this.draggingNode = null;
       this.dragOffsetX = 0;
       this.sound.play("click");
@@ -1121,12 +1235,12 @@
       this.zonePulse = null;
       this.waterLevel = this.level.waterBase;
       this.hazard = null;
-      this.nextHazardAt = 8;
+      this.nextHazardAt = this.level.firstHazardAt ?? 8;
       this.hazardNumber = 0;
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
       this.part = PartFactory.create(this.level);
-      this.caliper.reset(this.part.targetWidth);
+      this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
       if (this.tutorial) {
         this.caliper.nodeA = PART_START_MM - 1;
         this.caliper.nodeB = PART_START_MM + this.part.targetWidth + 1;
@@ -1138,7 +1252,7 @@
 
     noteTutorialAdjustment(node, previousPosition) {
       if (!this.tutorial || this.tutorial.stage === "sort") return;
-      const currentPosition = node === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+      const currentPosition = this.caliper.getNode(node);
       if (Math.abs(currentPosition - previousPosition) < 0.001) return;
       this.tutorial.nodesMoved[node] = true;
       if (this.tutorial.stage === "nodeA" && node === "A") {
@@ -1151,19 +1265,27 @@
 
     adjustSelectedNode(amount) {
       const node = this.caliper.selectedNode;
-      const previousPosition = node === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+      const previousPosition = this.caliper.getNode(node);
       this.caliper.adjust(amount);
       this.noteTutorialAdjustment(node, previousPosition);
     }
 
     refreshTutorial() {
       if (!this.tutorial) {
-        if (!ui.tutorialPanel.hidden) ui.tutorialPanel.hidden = true;
+        if (this.level.multiNode) {
+          ui.tutorialPanel.hidden = false;
+          ui.tutorialHeading.textContent = "FOUR-POINT MEASUREMENT";
+          ui.tutorialStep.textContent = "DUAL WIDTH";
+          ui.tutorialInstruction.textContent = "Align A/B to the outer casting and C/D to its inset shoulder. Both measured spans must be accurate and correctly classified; select C/D or press C and D to switch jaws.";
+        } else if (!ui.tutorialPanel.hidden) {
+          ui.tutorialPanel.hidden = true;
+        }
         return;
       }
       const instructions = TUTORIAL_INSTRUCTIONS[this.tutorial.stage];
       const message = instructions.message.replace("{quota}", String(this.level.quota));
       if (ui.tutorialPanel.hidden) ui.tutorialPanel.hidden = false;
+      ui.tutorialHeading.textContent = "THE BLACKSMITH APPRENTICE";
       if (ui.tutorialStep.textContent !== instructions.step) ui.tutorialStep.textContent = instructions.step;
       if (ui.tutorialInstruction.textContent !== message) ui.tutorialInstruction.textContent = message;
     }
@@ -1195,10 +1317,15 @@
       this.sound.play("measure");
       const metrics = this.getMeasurementMetrics();
       this.caliper.lastInsideSpec = this.isWithinTolerance(metrics.measuredWidth);
+      this.caliper.lastSecondaryInsideSpec = this.level.multiNode
+        && this.isWithinTolerance(metrics.secondaryWidth, true);
       this.caliper.lastAccurate = metrics.error <= this.level.accuracy;
-      if (!this.caliper.lastAccurate || this.caliper.lastInsideSpec !== this.part.withinSpec) {
+      this.caliper.lastClassificationMatches = this.measurementMatchesPart(metrics.measuredWidth, metrics.secondaryWidth);
+      if (!this.caliper.lastAccurate || !this.caliper.lastClassificationMatches) {
         this.flash = {
-          text: this.caliper.lastAccurate ? "CHECK TOLERANCE EDGE" : "MEASUREMENT WARNING - REALIGN",
+          text: this.caliper.lastAccurate
+            ? this.level.multiNode ? "CHECK BOTH TOLERANCE BANDS" : "CHECK TOLERANCE EDGE"
+            : "MEASUREMENT WARNING - REALIGN",
           color: "#e5c565",
           until: this.elapsed + 1.5
         };
@@ -1207,36 +1334,71 @@
     }
 
     getContactErrors() {
-      return {
+      const errors = {
         a: this.caliper.nodeA - PART_START_MM,
         b: this.caliper.nodeB - (PART_START_MM + this.part.exactWidth)
       };
+      if (this.level.multiNode) {
+        const secondaryStart = PART_START_MM + (this.part.exactWidth - this.part.secondaryExactWidth) / 2;
+        errors.c = this.caliper.nodeC - secondaryStart;
+        errors.d = this.caliper.nodeD - (secondaryStart + this.part.secondaryExactWidth);
+      }
+      return errors;
     }
 
     getMeasurementMetrics() {
       const measuredWidth = this.caliper.reading ?? this.caliper.gap;
       const difference = measuredWidth - this.part.exactWidth;
       const contactErrors = this.getContactErrors();
-      const error = Math.max(Math.abs(difference), Math.abs(contactErrors.a), Math.abs(contactErrors.b));
-      const accuracyPercent = Math.round(clamp((1 - error / this.part.exactWidth) * 100, 0, 100) * 10) / 10;
-      return { measuredWidth, difference, contactErrors, error, accuracyPercent };
+      const secondaryWidth = this.caliper.secondaryReading ?? this.caliper.secondaryGap;
+      const secondaryDifference = this.level.multiNode
+        ? secondaryWidth - this.part.secondaryExactWidth
+        : 0;
+      const errors = [Math.abs(difference), Math.abs(contactErrors.a), Math.abs(contactErrors.b)];
+      if (this.level.multiNode) {
+        errors.push(
+          Math.abs(secondaryDifference),
+          Math.abs(contactErrors.c),
+          Math.abs(contactErrors.d)
+        );
+      }
+      const error = Math.max(...errors);
+      const accuracyWidth = this.level.multiNode
+        ? Math.max(this.part.exactWidth, this.part.secondaryExactWidth)
+        : this.part.exactWidth;
+      const accuracyPercent = Math.round(clamp((1 - error / accuracyWidth) * 100, 0, 100) * 10) / 10;
+      return { measuredWidth, difference, secondaryWidth, secondaryDifference, contactErrors, error, accuracyPercent };
     }
 
-    isWithinTolerance(width) {
-      return width >= this.part.minimumWidth && width <= this.part.maximumWidth;
+    isWithinTolerance(width, secondary = false) {
+      const minimum = secondary ? this.part.secondaryMinimumWidth : this.part.minimumWidth;
+      const maximum = secondary ? this.part.secondaryMaximumWidth : this.part.maximumWidth;
+      return width >= minimum && width <= maximum;
+    }
+
+    measurementMatchesPart(measuredWidth, secondaryWidth) {
+      const primaryMatches = this.isWithinTolerance(measuredWidth) === this.part.primaryWithinSpec;
+      return !this.level.multiNode
+        ? primaryMatches
+        : primaryMatches && this.isWithinTolerance(secondaryWidth, true) === this.part.secondaryWithinSpec;
     }
 
     sort(accept) {
       if (this.status !== "playing" || !this.caliper.measured || this.sorting || this.partArrival) return;
-      const measuredWithinTolerance = this.isWithinTolerance(this.caliper.reading);
+      const measuredWithinTolerance = this.isWithinTolerance(this.caliper.reading)
+        && (!this.level.multiNode || this.isWithinTolerance(this.caliper.secondaryReading, true));
+      const measurementClassificationMatches = this.measurementMatchesPart(
+        this.caliper.reading,
+        this.caliper.secondaryReading
+      );
       const correctDecision = this.caliper.lastAccurate
-        && measuredWithinTolerance === this.part.withinSpec
+        && measurementClassificationMatches
         && accept === measuredWithinTolerance;
       const zoneId = accept ? "accepted" : "rejected";
       const zone = SORTING_ZONES[zoneId];
       const part = this.part;
       const measurementWarning = !this.caliper.lastAccurate
-        || measuredWithinTolerance !== this.part.withinSpec;
+        || !measurementClassificationMatches;
       const width = part.exactWidth * PIXELS_PER_MM;
       const shape = this.getPartShape(part);
       const targetScale = Math.min(0.46, (zone.width - 12) / width, (zone.height - 12) / shape.height);
@@ -1259,6 +1421,7 @@
         correctDecision,
         measurementWarning,
         measurementAccurate: this.caliper.lastAccurate,
+        measurementClassificationMatches,
         measuredWithinTolerance,
         progress: 0,
         centerX: startCenterX,
@@ -1341,7 +1504,7 @@
     updateMechanicalAnimations(dt) {
       const jawBlend = 1 - Math.exp(-dt * 22);
       for (const node of CALIPER_NODES) {
-        const target = node === "a" ? this.caliper.nodeA : this.caliper.nodeB;
+        const target = this.caliper.getNode(node.toUpperCase());
         const difference = target - this.jawVisual[node];
         this.jawVisual[node] = Math.abs(difference) < 0.005
           ? target
@@ -1350,7 +1513,7 @@
 
       if (this.partArrival) {
         const arrival = this.partArrival;
-        arrival.progress = clamp(arrival.progress + dt / 0.72, 0, 1);
+        arrival.progress = clamp(arrival.progress + dt / (this.level.partEntryDuration ?? 0.72), 0, 1);
         const eased = 1 - (1 - arrival.progress) ** 3;
         arrival.centerX = arrival.startCenterX + (arrival.targetCenterX - arrival.startCenterX) * eased;
         arrival.centerY = arrival.startCenterY + (arrival.targetCenterY - arrival.startCenterY) * eased;
@@ -1444,6 +1607,7 @@
         this.goodParts += 1;
         this.flash = { text: `SORTED CORRECTLY  +${points}`, color: "#b5c486", until: this.elapsed + 1.1 };
         if (this.goodParts >= this.level.quota) {
+          if (this.levelIndex === 0) this.unlockLevel(2);
           this.status = "levelClear";
           this.showOverlay();
         } else {
@@ -1456,8 +1620,8 @@
         this.score -= SORT_PENALTY;
         const feedback = !sorting.measurementAccurate
           ? "INACCURATE - REALIGN"
-          : sorting.measuredWithinTolerance !== this.part.withinSpec
-            ? "TOLERANCE EDGE - REALIGN"
+          : !sorting.measurementClassificationMatches
+            ? (this.level.multiNode ? "CHECK BOTH WIDTHS - REALIGN" : "TOLERANCE EDGE - REALIGN")
             : sorting.measuredWithinTolerance
               ? "IN BAND: ACCEPT"
               : "OUT OF BAND: REJECT";
@@ -1478,7 +1642,7 @@
 
     nextPart() {
       this.part = PartFactory.create(this.level);
-      this.caliper.reset(this.part.targetWidth);
+      this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
       this.partDelivered = false;
       this.beginPartEntry();
     }
@@ -1508,8 +1672,11 @@
 
       if (!this.hazard) return;
       if (this.hazard.kind === "draft" && this.elapsed >= this.hazard.startsAt && this.elapsed >= this.draftNudgeAt) {
-        if (!this.caliper.measured) this.caliper.adjust(randomBetween(-0.2, 0.2));
-        this.draftNudgeAt = this.elapsed + 0.42;
+        if (!this.caliper.measured) {
+          const nudge = this.level.draftNudge ?? 0.2;
+          this.caliper.adjust(randomBetween(-nudge, nudge));
+        }
+        this.draftNudgeAt = this.elapsed + (this.level.draftInterval ?? 0.42);
       }
       if (this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt && !this.hazard.fogged) {
         this.fogUntil = Math.max(this.fogUntil, this.hazard.endsAt);
@@ -1525,7 +1692,7 @@
       const surgeActive = this.hazard
         && this.hazard.kind === "water"
         && this.elapsed >= this.hazard.startsAt;
-      const target = clamp(this.level.waterBase + (surgeActive ? 26 : 0), 0, 100);
+      const target = clamp(this.level.waterBase + (surgeActive ? (this.level.waterSurge ?? 26) : 0), 0, 100);
       this.waterLevel += (target - this.waterLevel) * Math.min(1, dt * 1.8);
     }
 
@@ -1589,11 +1756,12 @@
       const levelNumber = this.levelIndex + 1;
       const low = this.remaining <= 12 && this.status === "playing";
       const partsRemaining = this.level.quota - this.goodParts;
-      const { measuredWidth, difference, contactErrors, error, accuracyPercent } = this.getMeasurementMetrics();
+      const { measuredWidth, difference, secondaryWidth, secondaryDifference, contactErrors, error, accuracyPercent } = this.getMeasurementMetrics();
       const readingObscured = !this.caliper.measured && this.elapsed < this.fogUntil;
-      const classificationMatches = this.isWithinTolerance(measuredWidth) === this.part.withinSpec;
+      const classificationMatches = this.measurementMatchesPart(measuredWidth, secondaryWidth);
       const accurateMeasurement = error <= this.level.accuracy;
       const inTargetBand = this.isWithinTolerance(this.caliper.gap);
+      const secondaryInTargetBand = this.level.multiNode && this.isWithinTolerance(this.caliper.secondaryGap, true);
       ui.level.innerHTML = `${String(levelNumber).padStart(2, "0")} <span>/ 05</span>`;
       ui.levelName.textContent = this.level.name;
       ui.progress.innerHTML = LEVELS.map((_, index) => `<span class="${index < this.levelIndex ? "done" : index === this.levelIndex ? "current" : ""}"></span>`).join("");
@@ -1618,13 +1786,53 @@
       ui.minimumWidth.textContent = `${formatPreciseMm(this.part.minimumWidth)} mm`;
       ui.maximumWidth.textContent = `${formatPreciseMm(this.part.maximumWidth)} mm`;
       ui.tolerance.textContent = `±${formatPreciseMm(this.part.tolerance)} mm`;
-      ui.jaw.textContent = `${formatMm(this.caliper.gap)} mm`;
+      ui.secondarySpec.hidden = !this.level.multiNode;
+      ui.secondaryMeasurement.hidden = !this.level.multiNode;
+      if (this.level.multiNode) {
+        ui.secondaryRange.textContent = `${formatPreciseMm(this.part.secondaryMinimumWidth)} — ${formatPreciseMm(this.part.secondaryMaximumWidth)} mm`;
+        ui.secondaryTargetWidth.textContent = `${formatMm(this.part.secondaryTargetWidth)} mm`;
+        ui.secondaryTolerance.textContent = `±${formatPreciseMm(this.part.secondaryTolerance)} mm`;
+        ui.secondaryReading.textContent = readingObscured ? "— mm" : `${formatMm(secondaryWidth)} mm`;
+        ui.secondaryDifference.textContent = readingObscured
+          ? "— mm"
+          : `${secondaryDifference > 0 ? "+" : ""}${secondaryDifference.toFixed(2)} mm`;
+        const secondaryState = readingObscured
+          ? "OBSCURED"
+          : this.caliper.measured
+            ? this.isWithinTolerance(secondaryWidth, true) ? "IN TOLERANCE" : "OUT OF TOLERANCE"
+            : secondaryInTargetBand ? "IN BAND" : "ADJUST";
+        ui.secondaryReadingState.textContent = secondaryState;
+        ui.secondaryReadingState.className = `reading-state ${secondaryState === "IN TOLERANCE" || secondaryState === "IN BAND" ? "in-spec" : secondaryState === "OUT OF TOLERANCE" ? "out-spec" : ""}`;
+      }
+      ui.jaw.textContent = this.level.multiNode
+        ? `A–B ${formatMm(this.caliper.gap)} · C–D ${formatMm(this.caliper.secondaryGap)} mm`
+        : `${formatMm(this.caliper.gap)} mm`;
+      ui.jaw.classList.toggle("dual-span", Boolean(this.level.multiNode));
+      ui.caliperHeading.textContent = this.level.multiNode ? "FOUR-NODE CALIPER" : "TWO-NODE CALIPER";
       ui.nodeAValue.textContent = `${formatMm(this.caliper.nodeA)} mm`;
       ui.nodeBValue.textContent = `${formatMm(this.caliper.nodeB)} mm`;
+      ui.nodeCValue.textContent = `${formatMm(this.caliper.nodeC)} mm`;
+      ui.nodeDValue.textContent = `${formatMm(this.caliper.nodeD)} mm`;
+      ui.nodeCButton.hidden = !this.level.multiNode;
+      ui.nodeDButton.hidden = !this.level.multiNode;
+      ui.nodeSelectors.classList.toggle("multi-node", Boolean(this.level.multiNode));
       ui.nodeAButton.classList.toggle("is-selected", this.caliper.selectedNode === "A");
       ui.nodeBButton.classList.toggle("is-selected", this.caliper.selectedNode === "B");
+      ui.nodeCButton.classList.toggle("is-selected", this.caliper.selectedNode === "C");
+      ui.nodeDButton.classList.toggle("is-selected", this.caliper.selectedNode === "D");
       ui.nodeAButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "A"));
       ui.nodeBButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "B"));
+      ui.nodeCButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "C"));
+      ui.nodeDButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "D"));
+      ui.controlsHint.textContent = this.level.multiNode
+        ? "DRAG ANY NODE · A / B / C / D SELECT · ← → REPOSITION · R RESET"
+        : "DRAG NODES · A / B SELECT · ← → ADJUST · R RESET";
+      ui.nodeSelectors.setAttribute("aria-label", this.level.multiNode
+        ? "Select A or B for outer width, or C or D for shoulder width."
+        : "Select a caliper measurement node.");
+      canvas.setAttribute("aria-label", this.level.multiNode
+        ? "Interactive four-node vernier caliper. Nodes A and B measure the outer width; nodes C and D measure the centered shoulder width."
+        : "Interactive two-node vernier caliper. Nodes A and B measure the part width.");
       ui.caliperSpecStatus.textContent = inTargetBand ? "WITHIN BAND" : "OUTSIDE BAND";
       ui.caliperSpecStatus.className = inTargetBand ? "within-band" : "outside-band";
       const scaleMin = this.part.targetWidth - 1;
@@ -1643,7 +1851,9 @@
       const signedError = (error) => `${error > 0 ? "+" : ""}${error.toFixed(2)}`;
       ui.accuracyDetail.textContent = readingObscured
         ? "Measurement hidden until the scale is wiped."
-        : `Δ ${signedError(difference)} mm · A ${signedError(contactErrors.a)} · B ${signedError(contactErrors.b)} mm · max error ${formatPreciseMm(this.level.accuracy)} mm`;
+        : this.level.multiNode
+          ? `AB Δ ${signedError(difference)} · CD Δ ${signedError(secondaryDifference)} mm · A ${signedError(contactErrors.a)} B ${signedError(contactErrors.b)} C ${signedError(contactErrors.c)} D ${signedError(contactErrors.d)} · limit ${formatPreciseMm(this.level.accuracy)} mm`
+          : `Δ ${signedError(difference)} mm · A ${signedError(contactErrors.a)} · B ${signedError(contactErrors.b)} mm · max error ${formatPreciseMm(this.level.accuracy)} mm`;
       updateProgressBar(ui.accuracyBar, readingObscured ? 0 : accuracyPercent, 100);
       ui.accuracyTrack.classList.toggle("is-good", !readingObscured && accurateMeasurement);
       ui.accuracyTrack.classList.toggle("is-poor", !readingObscured && !accurateMeasurement);
@@ -1664,7 +1874,9 @@
           : classificationMatches
             ? "LOCKED · VERIFIED"
             : "LOCKED · AMBIGUOUS";
-        ui.caliperStatusDetail.textContent = `Reading ${formatMm(this.caliper.reading)} mm`;
+        ui.caliperStatusDetail.textContent = this.level.multiNode
+          ? `A–B ${formatMm(this.caliper.reading)} mm · C–D ${formatMm(this.caliper.secondaryReading)} mm`
+          : `Reading ${formatMm(this.caliper.reading)} mm`;
         ui.caliperStatusIndicator.classList.add(!this.caliper.lastAccurate
           ? "is-error"
           : classificationMatches
@@ -1676,15 +1888,15 @@
         ui.caliperStatusIndicator.classList.add("is-warning");
       } else if (accurateMeasurement) {
         ui.caliperStatusValue.textContent = "CONTACT READY";
-        ui.caliperStatusDetail.textContent = "Both nodes meet the part edges.";
+        ui.caliperStatusDetail.textContent = this.level.multiNode
+          ? "Both jaw pairs meet their stepped edges."
+          : "Both nodes meet the part edges.";
         ui.caliperStatusIndicator.classList.add("is-ready");
       } else {
-        const node = Math.abs(contactErrors.a) >= Math.abs(contactErrors.b) ? "A" : "B";
-        const error = contactErrors[node.toLowerCase()];
-        ui.caliperStatusValue.textContent = `NODE ${node} · ${Math.abs(error).toFixed(2)} mm`;
-        ui.caliperStatusDetail.textContent = node === "A"
-          ? "Align Node A with the left part edge."
-          : "Align Node B with the right part edge.";
+        ui.caliperStatusValue.textContent = this.level.multiNode ? "REALIGN BOTH SPANS" : "CHECK JAW CONTACT";
+        ui.caliperStatusDetail.textContent = this.level.multiNode
+          ? "Check A/B on the outer edge and C/D on the shoulder."
+          : "Align both nodes with the part edges.";
         ui.caliperStatusIndicator.classList.add("is-adjusting");
       }
 
@@ -1711,12 +1923,14 @@
 
       if (this.caliper.measured) {
         ui.reading.innerHTML = `${formatMm(this.caliper.reading)}<small> mm</small>`;
-        ui.readingState.textContent = this.caliper.lastInsideSpec ? "IN TOLERANCE" : "OUT OF TOLERANCE";
+        ui.readingState.textContent = this.level.multiNode
+          ? `A–B ${this.caliper.lastInsideSpec ? "IN RANGE" : "OUT OF RANGE"}`
+          : this.caliper.lastInsideSpec ? "IN TOLERANCE" : "OUT OF TOLERANCE";
         ui.readingState.className = `reading-state ${this.caliper.lastInsideSpec ? "in-spec" : "out-spec"}`;
         ui.hint.textContent = this.caliper.lastAccurate
           ? classificationMatches
-            ? "Reading locked. Sort this casting."
-            : "Reading conflicts with the part tolerance. Press R to remeasure."
+            ? this.level.multiNode ? "Both spans match. Sort this casting." : "Reading locked. Sort this casting."
+            : this.level.multiNode ? "One or both spans misclassify the part. Press R to remeasure." : "Reading conflicts with the part tolerance. Press R to remeasure."
           : error > this.level.accuracy
             ? "Measurement exceeds the accuracy limit. Press R to realign."
             : "Reading disagrees with the part tolerance. Press R to remeasure.";
@@ -1731,7 +1945,9 @@
         ui.reading.innerHTML = `${formatMm(measuredWidth)}<small> mm</small>`;
         ui.readingState.textContent = "LIVE";
         ui.readingState.className = "reading-state";
-        ui.hint.textContent = "Align Nodes A and B with the part edges.";
+        ui.hint.textContent = this.level.multiNode
+          ? "Align A/B to the outer edges and C/D to the raised shoulder."
+          : "Align Nodes A and B with the part edges.";
         ui.measurementDifference.textContent = `${signedError(difference)} mm`;
       }
       this.refreshTutorial();
@@ -1759,12 +1975,20 @@
       ui.hazard.classList.add(active ? "active" : "warning", kind);
       if (kind === "water") {
         ui.hazardIcon.textContent = "≈";
-        ui.hazardTitle.textContent = active ? "WATER ON THE GLASS" : "STEAM BUILDING";
-        ui.hazardMessage.textContent = active ? "W will clear the blurred scale." : "A splash is about to fog your scale.";
+        ui.hazardTitle.textContent = active
+          ? this.level.multiNode ? "RISING WATER SURGE" : "WATER ON THE GLASS"
+          : this.level.multiNode ? "QUENCH SURGE INCOMING" : "STEAM BUILDING";
+        ui.hazardMessage.textContent = active
+          ? this.level.multiNode ? "The rising channel fogs the scale. Wipe it clear." : "W will clear the blurred scale."
+          : this.level.multiNode ? "Water is climbing toward the measuring rail." : "A splash is about to fog your scale.";
       } else {
         ui.hazardIcon.textContent = "↗";
-        ui.hazardTitle.textContent = active ? "CHARCOAL DRAFT" : "DRAFT APPROACHING";
-        ui.hazardMessage.textContent = active ? "The selected node is being nudged." : "Secure both nodes; hot air is shifting.";
+        ui.hazardTitle.textContent = active
+          ? this.level.multiNode ? "DYING CHARCOAL DRAFT" : "CHARCOAL DRAFT"
+          : this.level.multiNode ? "CROSS-DRAFT APPROACHING" : "DRAFT APPROACHING";
+        ui.hazardMessage.textContent = active
+          ? this.level.multiNode ? "The wind can shove your selected jaw. Recheck both spans." : "The selected node is being nudged."
+          : this.level.multiNode ? "Secure all four jaws before the hot-air gust." : "Secure both nodes; hot air is shifting.";
       }
       ui.hazardCountdown.textContent = `${Math.max(0, Math.ceil((active ? this.hazard.endsAt : this.hazard.startsAt) - this.elapsed))}s`;
     }
@@ -2664,6 +2888,22 @@
       }
       ctx.closePath();
       ctx.fill();
+      if (this.level.multiNode) {
+        const shoulderWidth = this.part.secondaryExactWidth * PIXELS_PER_MM;
+        const shoulderX = x + (actualWidth - shoulderWidth) / 2;
+        const shoulderY = y + 25;
+        const shoulderMetal = ctx.createLinearGradient(shoulderX, shoulderY, shoulderX, shoulderY + 15);
+        shoulderMetal.addColorStop(0, "#e1b06d");
+        shoulderMetal.addColorStop(0.35, "#9d6242");
+        shoulderMetal.addColorStop(1, "#573b2d");
+        ctx.fillStyle = shoulderMetal;
+        ctx.fillRect(shoulderX, shoulderY, shoulderWidth, 15);
+        ctx.strokeStyle = "rgba(255, 215, 144, .84)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(shoulderX, shoulderY, shoulderWidth, 15);
+        ctx.fillStyle = "rgba(255, 230, 177, .4)";
+        ctx.fillRect(shoulderX + 2, shoulderY + 2, Math.max(0, shoulderWidth - 4), 1);
+      }
       ctx.strokeStyle = "rgba(224, 225, 214, .48)";
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -2770,58 +3010,66 @@
       ctx.fillText("mm", ANCHOR_X + MAX_SCALE_MM * PIXELS_PER_MM + 5, 380);
 
       const contactErrors = this.getContactErrors();
-      const contact = Math.max(Math.abs(contactErrors.a), Math.abs(contactErrors.b)) <= this.level.accuracy;
-      const selectedA = this.caliper.selectedNode === "A";
-      const selectedB = this.caliper.selectedNode === "B";
-      this.drawJaw(nodeAX, jawY, "A", selectedA);
-      this.drawJaw(nodeBX, jawY, "B", selectedB);
-      ctx.strokeStyle = selectedA ? "#83b4b1" : "#656b63";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(nodeAX, baseY + 11);
-      ctx.lineTo(nodeAX, 400);
-      ctx.stroke();
-      ctx.strokeStyle = selectedB ? "#e5aa77" : "#656b63";
-      ctx.beginPath();
-      ctx.moveTo(nodeBX, baseY + 11);
-      ctx.lineTo(nodeBX, 423);
-      ctx.stroke();
-      this.drawNodeVernier(nodeAX, nodeAPosition, "A", 400, -1, selectedA, time);
-      this.drawNodeVernier(nodeBX, nodeBPosition, "B", 423, 1, selectedB, time);
+      const activeNodeNames = this.level.multiNode ? ["A", "B", "C", "D"] : ["A", "B"];
+      const contactForPair = (left, right) => Math.max(
+        Math.abs(contactErrors[left.toLowerCase()]),
+        Math.abs(contactErrors[right.toLowerCase()])
+      ) <= this.level.accuracy;
+      activeNodeNames.forEach((node) => {
+        const x = ANCHOR_X + this.jawVisual[node.toLowerCase()] * PIXELS_PER_MM;
+        const selected = this.caliper.selectedNode === node;
+        this.drawJaw(x, jawY + (node === "C" || node === "D" ? 9 : 0), node, selected);
+      });
 
-      ctx.fillStyle = contact ? "#a4b67b" : "#d5885e";
-      ctx.font = "8px 'DM Mono', monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(this.caliper.measured ? "LOCKED" : contact ? "BOTH CONTACT" : `ALIGN NODE ${Math.abs(contactErrors.a) >= Math.abs(contactErrors.b) ? "A" : "B"}`, (nodeAX + nodeBX) / 2, 211);
-      ctx.textAlign = "left";
+      const drawSpan = (left, right, y, label, reading, color) => {
+        const leftX = ANCHOR_X + this.jawVisual[left.toLowerCase()] * PIXELS_PER_MM;
+        const rightX = ANCHOR_X + this.jawVisual[right.toLowerCase()] * PIXELS_PER_MM;
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(leftX, y);
+        ctx.lineTo(rightX, y);
+        ctx.moveTo(leftX, y - 3);
+        ctx.lineTo(leftX, y + 3);
+        ctx.moveTo(rightX, y - 3);
+        ctx.lineTo(rightX, y + 3);
+        ctx.stroke();
+        ctx.font = "7px 'DM Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${label} ${formatMm(reading)} mm`, (leftX + rightX) / 2, y - 5);
+        ctx.textAlign = "left";
+      };
 
-      ctx.strokeStyle = contact ? "#a9be82" : "#d5976d";
-      ctx.fillStyle = contact ? "#a9be82" : "#d5976d";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(nodeAX, 198);
-      ctx.lineTo(nodeBX, 198);
-      ctx.moveTo(nodeAX, 195);
-      ctx.lineTo(nodeAX, 216);
-      ctx.moveTo(nodeBX, 195);
-      ctx.lineTo(nodeBX, 216);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(nodeAX, 198);
-      ctx.lineTo(nodeAX + 7, 194);
-      ctx.lineTo(nodeAX + 7, 202);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(nodeBX, 198);
-      ctx.lineTo(nodeBX - 7, 194);
-      ctx.lineTo(nodeBX - 7, 202);
-      ctx.closePath();
-      ctx.fill();
-      ctx.font = "9px 'DM Mono', monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(`${formatMm(this.caliper.reading ?? this.caliper.gap)} mm`, (nodeAX + nodeBX) / 2, 187);
-      ctx.textAlign = "left";
+      if (this.level.multiNode) {
+        const primaryColor = contactForPair("A", "B") ? "#a9be82" : "#d5976d";
+        const secondaryColor = contactForPair("C", "D") ? "#d9b27d" : "#e58a54";
+        drawSpan("A", "B", 194, "OUTER", this.caliper.reading ?? this.caliper.gap, primaryColor);
+        drawSpan("C", "D", 209, "SHOULDER", this.caliper.secondaryReading ?? this.caliper.secondaryGap, secondaryColor);
+      } else {
+        const contact = contactForPair("A", "B");
+        const selectedA = this.caliper.selectedNode === "A";
+        const selectedB = this.caliper.selectedNode === "B";
+        ctx.strokeStyle = selectedA ? "#83b4b1" : "#656b63";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(nodeAX, baseY + 11);
+        ctx.lineTo(nodeAX, 400);
+        ctx.stroke();
+        ctx.strokeStyle = selectedB ? "#e5aa77" : "#656b63";
+        ctx.beginPath();
+        ctx.moveTo(nodeBX, baseY + 11);
+        ctx.lineTo(nodeBX, 423);
+        ctx.stroke();
+        this.drawNodeVernier(nodeAX, nodeAPosition, "A", 400, -1, selectedA, time);
+        this.drawNodeVernier(nodeBX, nodeBPosition, "B", 423, 1, selectedB, time);
+        ctx.fillStyle = contact ? "#a4b67b" : "#d5885e";
+        ctx.font = "8px 'DM Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(this.caliper.measured ? "LOCKED" : contact ? "BOTH CONTACT" : `ALIGN NODE ${Math.abs(contactErrors.a) >= Math.abs(contactErrors.b) ? "A" : "B"}`, (nodeAX + nodeBX) / 2, 211);
+        ctx.textAlign = "left";
+        drawSpan("A", "B", 198, "SPAN", this.caliper.reading ?? this.caliper.gap, contact ? "#a9be82" : "#d5976d");
+      }
 
       const displayX = 805;
       ctx.fillStyle = "#202522";
@@ -2830,32 +3078,39 @@
       ctx.lineWidth = 1;
       ctx.strokeRect(displayX, 326, 132, 62);
       ctx.fillStyle = "#131a16";
-      ctx.fillRect(displayX + 6, 338, 120, 35);
+      ctx.fillRect(displayX + 6, 338, 120, 43);
       ctx.fillStyle = "#a8ba8d";
       ctx.font = "6px 'DM Mono', monospace";
-      ctx.fillText(this.caliper.measured ? "NODE SPAN · LOCKED" : "NODE SPAN · LIVE", displayX + 9, 334);
+      ctx.fillText(this.caliper.measured ? "VERNIER · LOCKED" : "VERNIER · LIVE", displayX + 9, 334);
       ctx.fillStyle = this.elapsed < this.fogUntil ? "#889087" : "#d9edbd";
-      ctx.font = "19px 'DM Mono', monospace";
       ctx.textAlign = "right";
-      ctx.fillText(this.elapsed < this.fogUntil ? "----" : `${formatMm(this.caliper.reading ?? this.caliper.gap)}`, displayX + 105, 361);
+      if (this.level.multiNode) {
+        ctx.font = "11px 'DM Mono', monospace";
+        ctx.fillText(`AB ${this.elapsed < this.fogUntil ? "--.-" : formatMm(this.caliper.reading ?? this.caliper.gap)}`, displayX + 119, 355);
+        ctx.fillText(`CD ${this.elapsed < this.fogUntil ? "--.-" : formatMm(this.caliper.secondaryReading ?? this.caliper.secondaryGap)}`, displayX + 119, 373);
+      } else {
+        ctx.font = "19px 'DM Mono', monospace";
+        ctx.fillText(this.elapsed < this.fogUntil ? "----" : `${formatMm(this.caliper.reading ?? this.caliper.gap)}`, displayX + 105, 361);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#95a28c";
+        ctx.font = "8px 'DM Mono', monospace";
+        ctx.fillText("mm", displayX + 109, 361);
+      }
       ctx.textAlign = "left";
-      ctx.fillStyle = "#95a28c";
-      ctx.font = "8px 'DM Mono', monospace";
-      ctx.fillText("mm", displayX + 109, 361);
       ctx.fillStyle = "#74816f";
       ctx.font = "6px 'DM Mono', monospace";
-      ctx.fillText("VERNIER CALIPER / Mk. IV", displayX + 8, 383);
+      ctx.fillText(this.level.multiNode ? "AB OUTER · CD SHOULDER" : "VERNIER CALIPER / Mk. IV", displayX + 8, 383);
     }
 
     drawNodeVernier(nodeX, position, node, y, direction, selected, time) {
       const width = 9 * PIXELS_PER_MM;
       const left = direction < 0 ? nodeX - width : nodeX;
-      const accent = node === "A" ? "#88b9b6" : "#df9a68";
+      const accent = { A: "#88b9b6", B: "#df9a68", C: "#b1a6d8", D: "#d59db6" }[node];
       ctx.fillStyle = "#191e1c";
       ctx.fillRect(left, y, width, 20);
       ctx.fillStyle = selected ? "#414b46" : "#303632";
       ctx.fillRect(left + 1, y + 1, width - 2, 18);
-      const sheenX = left + ((time * 38 + (node === "A" ? 0 : width / 2)) % width);
+      const sheenX = left + ((time * 38 + (node === "A" || node === "C" ? 0 : width / 2)) % width);
       ctx.fillStyle = "rgba(231, 234, 215, .09)";
       ctx.fillRect(sheenX - 2, y + 2, 4, 16);
       ctx.strokeStyle = selected ? accent : "#73796f";
@@ -2891,12 +3146,17 @@
     }
 
     drawJaw(x, y, node, selected) {
-      const moving = node === "B";
+      const moving = node === "B" || node === "D";
       const jawLeft = moving ? x : x - 13;
       const jawWidth = 13;
       const metal = ctx.createLinearGradient(jawLeft, 0, jawLeft + jawWidth, 0);
-      const base = node === "A" ? "#47706d" : "#875438";
-      const highlight = node === "A" ? "#9dc9c2" : "#e4ae7f";
+      const colors = {
+        A: { base: "#47706d", highlight: "#9dc9c2" },
+        B: { base: "#875438", highlight: "#e4ae7f" },
+        C: { base: "#625881", highlight: "#b9aee0" },
+        D: { base: "#794e68", highlight: "#dfa5c0" }
+      }[node];
+      const { base, highlight } = colors;
       metal.addColorStop(0, selected ? "#35403b" : "#414743");
       metal.addColorStop(0.18, selected ? highlight : "#a7aaa0");
       metal.addColorStop(0.42, selected ? base : "#777e77");
@@ -2964,9 +3224,17 @@
         ctx.strokeRect(522, 91, 183, 41);
         ctx.fillStyle = color;
         ctx.font = "8px 'DM Mono', monospace";
-        ctx.fillText(warning ? "HAZARD INCOMING" : this.hazard.kind === "water" ? "WATER ON GLASS" : "CHARCOAL DRAFT", 534, 106);
+        ctx.fillText(warning
+          ? "HAZARD INCOMING"
+          : this.hazard.kind === "water"
+            ? this.level.multiNode ? "RISING WATER SURGE" : "WATER ON GLASS"
+            : this.level.multiNode ? "DYING CHARCOAL GUST" : "CHARCOAL DRAFT", 534, 106);
         ctx.fillStyle = "#aaa99d";
-        ctx.fillText(warning ? "PREPARE YOUR MEASURE" : this.hazard.kind === "water" ? "[W] WIPE SCALE" : "WATCH THE SELECTED NODE", 534, 121);
+        ctx.fillText(warning
+          ? "PREPARE YOUR MEASURE"
+          : this.hazard.kind === "water"
+            ? "[W] WIPE SCALE"
+            : this.level.multiNode ? "RECHECK THE SELECTED JAW" : "WATCH THE SELECTED NODE", 534, 121);
       }
       if (this.flash && this.elapsed < this.flash.until) {
         const alpha = clamp((this.flash.until - this.elapsed) * 2, 0, 1);
@@ -2985,7 +3253,7 @@
       if (this.draggingNode) {
         ctx.fillStyle = "rgba(234, 224, 203, .67)";
         ctx.font = "8px 'DM Mono', monospace";
-        const position = this.draggingNode === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+        const position = this.caliper.getNode(this.draggingNode);
         ctx.fillText(`DRAG NODE ${this.draggingNode} · ${formatMm(position)} mm`, 36, 468);
       }
     }
