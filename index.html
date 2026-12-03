@@ -166,23 +166,30 @@
         </div>
       </header>
 
-      <section class="dashboard" aria-label="Run statistics">
+      <section class="dashboard" aria-label="Live gameplay HUD">
         <div class="stat-card level-stat">
           <span class="stat-label">CURRENT SHIFT</span>
           <strong id="levelValue">01 <span>/ 05</span></strong>
-          <div class="level-progress" id="levelProgress" aria-label="Level progress"></div>
+          <div class="level-progress" id="levelProgress" role="progressbar" aria-label="Shift progression" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"></div>
         </div>
         <div class="stat-card">
           <span class="stat-label">TIME REMAINING</span>
           <strong class="timer-value" id="timerValue">01:15</strong>
+          <div class="stat-meter timer-meter" role="progressbar" aria-label="Shift time remaining" aria-valuemin="0" aria-valuemax="75" aria-valuenow="75"><i id="timerBar"></i></div>
         </div>
         <div class="stat-card">
           <span class="stat-label">HEARTH SCORE</span>
           <strong id="scoreValue">000000</strong>
         </div>
+        <div class="stat-card remaining-stat">
+          <span class="stat-label">PARTS REMAINING</span>
+          <strong id="partsRemainingValue"><span class="remaining-count" id="partsRemainingCount">06</span> <span>TO SORT</span></strong>
+          <div class="stat-meter remaining-meter" role="progressbar" aria-label="Parts remaining in shift" aria-valuemin="0" aria-valuemax="6" aria-valuenow="6"><i id="partsRemainingBar"></i></div>
+        </div>
         <div class="stat-card">
-          <span class="stat-label">GOOD PARTS</span>
+          <span class="stat-label">COMPLETED PARTS</span>
           <strong id="partsValue">00 <span>/ 06</span></strong>
+          <div class="stat-meter completed-meter" role="progressbar" aria-label="Completed parts in shift" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0"><i id="partsCompletedBar"></i></div>
         </div>
         <div class="stat-card strikes-card">
           <span class="stat-label">MIS-SORTS</span>
@@ -214,6 +221,14 @@
             <div class="work-order">
               <span class="order-caption">ACCEPTABLE WIDTH</span>
               <strong id="specRange">17.5 — 18.5 <small>mm</small></strong>
+              <div class="tolerance-meter">
+                <div class="tolerance-meter-label"><span>TARGET WIDTH BAND</span><b id="caliperSpecStatus">AWAITING</b></div>
+                <div class="tolerance-track" id="toleranceTrack" role="meter" aria-label="Caliper width relative to target tolerance">
+                  <span class="tolerance-safe-zone" id="toleranceSafeZone"></span>
+                  <i class="tolerance-marker" id="toleranceMarker"></i>
+                </div>
+                <div class="tolerance-scale-labels"><span>LOW</span><span>NOMINAL</span><span>HIGH</span></div>
+              </div>
               <div class="order-meta">
                 <span>NOMINAL <b id="nominalValue">18.0 mm</b></span>
                 <span>TOLERANCE <b id="toleranceValue">±0.5 mm</b></span>
@@ -226,6 +241,11 @@
                 <span class="reading-state" id="readingState">AWAITING</span>
               </div>
               <p id="measurementHint">Set the jaws to touch both edges.</p>
+              <div class="accuracy-meter">
+                <div class="accuracy-meter-heading"><span>MEASUREMENT ACCURACY</span><strong id="accuracyValue">ALIGN JAWS</strong></div>
+                <div class="metric-track accuracy-track" id="accuracyTrack" role="progressbar" aria-label="Measurement accuracy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="accuracyBar"></i></div>
+                <span class="accuracy-detail" id="accuracyDetail">Target contact error: ±0.3 mm</span>
+              </div>
             </div>
           </section>
 
@@ -240,6 +260,11 @@
               <button class="adjust-button" type="button" data-adjust="-0.1" aria-label="Close jaw by 0.1 millimeters">−<small>0.1</small></button>
               <button class="adjust-button" type="button" data-adjust="0.1" aria-label="Open jaw by 0.1 millimeters">+<small>0.1</small></button>
               <button class="adjust-button" type="button" data-adjust="0.5" aria-label="Open jaw by 0.5 millimeters">+<small>0.5</small></button>
+            </div>
+            <div class="caliper-status-row is-adjusting" id="caliperStatusIndicator" aria-live="polite">
+              <i aria-hidden="true"></i>
+              <strong id="caliperStatusValue">ADJUST JAWS</strong>
+              <span id="caliperStatusDetail">Set both faces against the metal.</span>
             </div>
             <div class="action-controls">
               <button class="measure-button" id="measureButton" type="button"><span>MEASURE</span><kbd>SPACE</kbd></button>
@@ -263,6 +288,11 @@
                 <p id="hazardMessage">Keep an eye on the coals.</p>
               </div>
               <span class="hazard-countdown" id="hazardCountdown">—</span>
+            </div>
+            <div class="water-gauge">
+              <div class="water-gauge-heading"><span>WATER CHANNEL LEVEL</span><strong id="waterLevelValue">18%</strong></div>
+              <div class="metric-track water-track" id="waterLevelTrack" role="progressbar" aria-label="Water channel level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="18"><i id="waterLevelBar"></i></div>
+              <span class="water-level-status" id="waterLevelStatus">CHANNELS STEADY</span>
             </div>
           </section>
           <p class="controls-hint">DRAG THE MOVING JAW · ← → FINE ADJUST · SHIFT + ← → COARSE</p>

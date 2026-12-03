@@ -9,11 +9,11 @@
   const MAX_JAW = 29;
   const MAX_MISTAKES = 3;
   const LEVELS = [
-    { nominal: 18, tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13 },
-    { nominal: 20, tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5 },
-    { nominal: 22, tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5 },
-    { nominal: 24, tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5 },
-    { nominal: 26, tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5 }
+    { nominal: 18, tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
+    { nominal: 20, tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
+    { nominal: 22, tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
+    { nominal: 24, tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
+    { nominal: 26, tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
   ];
   const WORKSHOP_LAYOUTS = [
     {
@@ -98,13 +98,33 @@
     score: $("#scoreValue"),
     parts: $("#partsValue"),
     strikes: $("#strikesValue"),
+    partsRemaining: $("#partsRemainingCount"),
+    partsRemainingBar: $("#partsRemainingBar"),
+    partsCompletedBar: $("#partsCompletedBar"),
+    timerBar: $("#timerBar"),
+    levelProgress: $("#levelProgress"),
     range: $("#specRange"),
     nominal: $("#nominalValue"),
     tolerance: $("#toleranceValue"),
+    toleranceTrack: $("#toleranceTrack"),
+    toleranceSafeZone: $("#toleranceSafeZone"),
+    toleranceMarker: $("#toleranceMarker"),
+    caliperSpecStatus: $("#caliperSpecStatus"),
     reading: $("#readingValue"),
     readingState: $("#readingState"),
     hint: $("#measurementHint"),
     jaw: $("#jawValue"),
+    accuracyValue: $("#accuracyValue"),
+    accuracyTrack: $("#accuracyTrack"),
+    accuracyBar: $("#accuracyBar"),
+    accuracyDetail: $("#accuracyDetail"),
+    caliperStatusIndicator: $("#caliperStatusIndicator"),
+    caliperStatusValue: $("#caliperStatusValue"),
+    caliperStatusDetail: $("#caliperStatusDetail"),
+    waterLevelValue: $("#waterLevelValue"),
+    waterLevelTrack: $("#waterLevelTrack"),
+    waterLevelBar: $("#waterLevelBar"),
+    waterLevelStatus: $("#waterLevelStatus"),
     overlay: $("#gameOverlay"),
     overlayKicker: $("#overlayKicker"),
     overlayTitle: $("#overlayTitle"),
@@ -139,6 +159,12 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const randomBetween = (min, max) => min + Math.random() * (max - min);
   const roundedTenth = (value) => Math.round(value * 10) / 10;
+  const updateProgressBar = (bar, value, max) => {
+    const percent = max > 0 ? clamp((value / max) * 100, 0, 100) : 0;
+    bar.style.width = `${percent}%`;
+    bar.parentElement.setAttribute("aria-valuenow", String(Math.round(value * 100) / 100));
+    bar.parentElement.setAttribute("aria-valuemax", String(max));
+  };
 
   class SoundEngine {
     constructor() {
@@ -248,6 +274,7 @@
       this.part = PartFactory.create(this.level);
       this.elapsed = 0;
       this.remaining = this.level.seconds;
+      this.waterLevel = this.level.waterBase;
       this.hazard = null;
       this.nextHazardAt = 8;
       this.hazardNumber = 0;
@@ -525,6 +552,7 @@
       this.seedAtmosphere();
       this.elapsed = 0;
       this.remaining = this.level.seconds;
+      this.waterLevel = this.level.waterBase;
       this.hazard = null;
       this.nextHazardAt = 8;
       this.hazardNumber = 0;
@@ -639,6 +667,14 @@
       }
     }
 
+    updateWaterLevel(dt) {
+      const surgeActive = this.hazard
+        && this.hazard.kind === "water"
+        && this.elapsed >= this.hazard.startsAt;
+      const target = clamp(this.level.waterBase + (surgeActive ? 26 : 0), 0, 100);
+      this.waterLevel += (target - this.waterLevel) * Math.min(1, dt * 1.8);
+    }
+
     frame(timestamp) {
       const dt = this.lastFrame ? Math.min((timestamp - this.lastFrame) / 1000, 0.05) : 0;
       this.lastFrame = timestamp;
@@ -646,6 +682,7 @@
         this.elapsed += dt;
         this.remaining = Math.max(0, this.remaining - dt);
         this.updateHazards(dt);
+        this.updateWaterLevel(dt);
         if (this.remaining <= 0) {
           this.status = "gameOver";
           this.showOverlay();
@@ -684,18 +721,83 @@
     refreshUI() {
       const levelNumber = this.levelIndex + 1;
       const low = this.remaining <= 12 && this.status === "playing";
+      const partsRemaining = this.level.quota - this.goodParts;
+      const measurementError = Math.abs(this.caliper.gap - this.part.width);
+      const accuracyPercent = Math.round(clamp(100 - (measurementError / this.level.accuracy) * 50, 0, 100));
+      const accurateContact = measurementError <= this.level.accuracy;
+      const inTargetBand = this.caliper.gap >= this.level.nominal - this.level.tolerance
+        && this.caliper.gap <= this.level.nominal + this.level.tolerance;
       ui.level.innerHTML = `${String(levelNumber).padStart(2, "0")} <span>/ 05</span>`;
-      ui.progress.innerHTML = LEVELS.map((_, index) => `<span class="${index < levelNumber ? "done" : ""}"></span>`).join("");
+      ui.progress.innerHTML = LEVELS.map((_, index) => `<span class="${index < this.levelIndex ? "done" : index === this.levelIndex ? "current" : ""}"></span>`).join("");
+      ui.progress.setAttribute("aria-valuenow", String(this.levelIndex));
       ui.timer.textContent = this.formatTime(this.remaining);
       ui.timer.parentElement.classList.toggle("time-low", low);
       ui.score.textContent = String(this.score).padStart(6, "0");
       ui.parts.innerHTML = `${String(this.goodParts).padStart(2, "0")} <span>/ ${String(this.level.quota).padStart(2, "0")}</span>`;
+      ui.partsRemaining.textContent = String(partsRemaining).padStart(2, "0");
+      ui.partsRemainingBar.parentElement.setAttribute("aria-valuemax", String(this.level.quota));
+      ui.partsCompletedBar.parentElement.setAttribute("aria-valuemax", String(this.level.quota));
+      updateProgressBar(ui.partsRemainingBar, partsRemaining, this.level.quota);
+      updateProgressBar(ui.partsCompletedBar, this.goodParts, this.level.quota);
+      updateProgressBar(ui.timerBar, this.remaining, this.level.seconds);
       ui.strikes.textContent = Array.from({ length: MAX_MISTAKES }, (_, index) => index < MAX_MISTAKES - this.mistakes ? "●" : "○").join(" ");
       ui.strikes.setAttribute("aria-label", `${MAX_MISTAKES - this.mistakes} mistakes remaining`);
       ui.range.textContent = `${formatMm(this.level.nominal - this.level.tolerance)} — ${formatMm(this.level.nominal + this.level.tolerance)}`;
       ui.nominal.textContent = `${formatMm(this.level.nominal)} mm`;
       ui.tolerance.textContent = `±${formatMm(this.level.tolerance)} mm`;
       ui.jaw.textContent = `${formatMm(this.caliper.gap)} mm`;
+      ui.caliperSpecStatus.textContent = inTargetBand ? "WITHIN BAND" : "OUTSIDE BAND";
+      ui.caliperSpecStatus.className = inTargetBand ? "within-band" : "outside-band";
+      const scaleMin = this.level.nominal - 1;
+      ui.toleranceSafeZone.style.left = `${((1 - this.level.tolerance) / 2) * 100}%`;
+      ui.toleranceSafeZone.style.width = `${this.level.tolerance * 100}%`;
+      ui.toleranceMarker.style.left = `${clamp(((this.caliper.gap - scaleMin) / 2) * 100, 0, 100)}%`;
+      ui.toleranceTrack.setAttribute("aria-valuemin", formatMm(scaleMin));
+      ui.toleranceTrack.setAttribute("aria-valuemax", formatMm(this.level.nominal + 1));
+      ui.toleranceTrack.setAttribute("aria-valuenow", formatMm(this.caliper.gap));
+      ui.toleranceTrack.setAttribute("aria-valuetext", `${formatMm(this.caliper.gap)} mm; target ${ui.range.textContent} mm`);
+      ui.accuracyValue.textContent = this.caliper.measured
+        ? `${this.caliper.lastAccurate ? "VERIFIED" : "MISALIGNED"} · ${accuracyPercent}%`
+        : `${accurateContact ? "CONTACT READY" : "ADJUST"} · ${accuracyPercent}%`;
+      ui.accuracyDetail.textContent = `Jaw error ±${measurementError.toFixed(2)} mm · limit ±${formatMm(this.level.accuracy)} mm`;
+      updateProgressBar(ui.accuracyBar, accuracyPercent, 100);
+      ui.accuracyTrack.classList.toggle("is-good", accurateContact);
+      ui.accuracyTrack.classList.toggle("is-poor", !accurateContact);
+
+      ui.caliperStatusIndicator.className = "caliper-status-row";
+      if (this.caliper.measured) {
+        ui.caliperStatusValue.textContent = this.caliper.lastAccurate ? "LOCKED · VERIFIED" : "LOCKED · MISALIGNED";
+        ui.caliperStatusDetail.textContent = `Reading ${formatMm(this.caliper.reading)} mm`;
+        ui.caliperStatusIndicator.classList.add(this.caliper.lastAccurate ? "is-ready" : "is-error");
+      } else if (this.elapsed < this.fogUntil) {
+        ui.caliperStatusValue.textContent = "GLASS OBSCURED";
+        ui.caliperStatusDetail.textContent = "Wipe the scale before measuring.";
+        ui.caliperStatusIndicator.classList.add("is-warning");
+      } else if (accurateContact) {
+        ui.caliperStatusValue.textContent = "CONTACT READY";
+        ui.caliperStatusDetail.textContent = "Both jaw faces are seated.";
+        ui.caliperStatusIndicator.classList.add("is-ready");
+      } else {
+        const direction = this.caliper.gap > this.part.width ? "GAP" : "PINCH";
+        ui.caliperStatusValue.textContent = `${direction} · ${measurementError.toFixed(2)} mm`;
+        ui.caliperStatusDetail.textContent = this.caliper.gap > this.part.width
+          ? "Close the jaw to meet the far edge."
+          : "Open the jaw to release the part.";
+        ui.caliperStatusIndicator.classList.add("is-adjusting");
+      }
+
+      const waterLevel = Math.round(this.waterLevel);
+      ui.waterLevelValue.textContent = `${waterLevel}%`;
+      updateProgressBar(ui.waterLevelBar, waterLevel, 100);
+      ui.waterLevelTrack.classList.toggle("is-high", waterLevel >= 70);
+      const waterSurge = this.hazard && this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt;
+      ui.waterLevelStatus.textContent = waterSurge
+        ? "SURGE ACTIVE"
+        : waterLevel > this.level.waterBase + 3
+          ? "LEVEL RECEDING"
+          : waterLevel >= 70
+            ? "CHANNELS HIGH"
+            : "CHANNELS STEADY";
       ui.measure.disabled = this.status !== "playing" || this.caliper.measured;
       ui.accept.disabled = this.status !== "playing" || !this.caliper.measured;
       ui.reject.disabled = this.status !== "playing" || !this.caliper.measured;
@@ -885,23 +987,25 @@
       layout.channels.forEach((channel, index) => {
         const { x, width } = channel;
         const y = layout.channelY + (index % 2) * 3;
+        const depth = 5 + this.waterLevel * 0.24;
+        const surfaceY = y + 32 - depth;
         const water = ctx.createLinearGradient(0, y, 0, y + 34);
-        water.addColorStop(0, "#273b3b");
+        water.addColorStop(0, this.waterLevel >= 70 ? "#365355" : "#273b3b");
         water.addColorStop(0.32, "#152b2d");
         water.addColorStop(1, "#101c1d");
         ctx.fillStyle = "#575951";
         ctx.fillRect(x, y - 5, width, 7);
         ctx.fillStyle = water;
-        ctx.fillRect(x + 4, y + 2, width - 8, 30);
+        ctx.fillRect(x + 4, surfaceY, width - 8, depth);
         ctx.fillStyle = "#888675";
         ctx.fillRect(x, y - 5, width, 2);
         ctx.fillStyle = "rgba(120, 194, 193, .46)";
-        ctx.fillRect(x + 4, y + 2, width - 8, 1);
+        ctx.fillRect(x + 4, surfaceY, width - 8, 1);
         ctx.strokeStyle = "rgba(114, 188, 189, .25)";
         ctx.lineWidth = 1;
         for (let wave = 0; wave < 3; wave += 1) {
           const waveX = x + ((time * (28 + wave * 8) + wave * 92) % Math.max(width - 28, 1));
-          const waveY = y + 9 + wave * 8;
+          const waveY = surfaceY + 4 + wave * Math.min(5, depth / 4);
           ctx.beginPath();
           ctx.moveTo(waveX, waveY);
           ctx.quadraticCurveTo(waveX + 8, waveY - 2, waveX + 16, waveY);
