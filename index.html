@@ -118,12 +118,12 @@
             <button class="dialog-close" type="button" data-close-dialog aria-label="Close how to play">×</button>
           </div>
           <div class="lesson-list">
-            <article><span>01</span><div><h3>SET THE JAWS</h3><p>Drag the moving jaw until both caliper faces meet the casting. Use the arrow keys for fine adjustment or Shift + arrows for a larger step.</p></div></article>
+            <article><span>01</span><div><h3>POSITION BOTH NODES</h3><p>Drag Node A or B independently to meet the casting edges. Press <kbd>A</kbd> or <kbd>B</kbd> to select a node, then use the arrow keys or Shift + arrows to adjust it.</p></div></article>
             <article><span>02</span><div><h3>TAKE A READING</h3><p>Press <kbd>SPACE</kbd> or MEASURE. The work order shows the acceptable width; your reading must also have accurate jaw contact.</p></div></article>
             <article><span>03</span><div><h3>SORT THE METAL</h3><p>ACCEPT parts inside tolerance. REJECT anything outside it. Three mis-sorts or an expired shift ends the run.</p></div></article>
-            <article><span>04</span><div><h3>WATCH THE HEARTH</h3><p>Charcoal drafts nudge the jaw. Water fogs the scale; press <kbd>W</kbd> to wipe it. You can also adjust the jaws with the on-screen controls.</p></div></article>
+            <article><span>04</span><div><h3>WATCH THE HEARTH</h3><p>Charcoal drafts nudge the selected node. Water fogs the scale; press <kbd>W</kbd> to wipe it. Press <kbd>R</kbd> to reset both nodes to the nominal width.</p></div></article>
           </div>
-          <div class="dialog-bottom-row"><span>ACCEPT <kbd>A</kbd></span><span>REJECT <kbd>D</kbd></span><span>RESTART <kbd>R</kbd></span></div>
+          <div class="dialog-bottom-row"><span>SELECT A <kbd>A</kbd></span><span>SELECT B <kbd>B</kbd></span><span>ACCEPT <kbd>ENTER</kbd></span><span>REJECT <kbd>D</kbd></span><span>RESET NODES <kbd>R</kbd></span></div>
         </dialog>
 
         <dialog class="menu-dialog settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
@@ -162,7 +162,7 @@
           <span class="shift-indicator"><i aria-hidden="true"></i> FOUNDRY ONLINE</span>
           <button class="icon-button" id="homeButton" type="button" title="Return to main menu" aria-label="Return to main menu">⌂</button>
           <button class="icon-button sound-game-button" id="gameSoundButton" type="button" title="Sound on" aria-label="Turn sound off" aria-pressed="true">♫</button>
-          <button class="icon-button" id="restartButton" type="button" title="Restart run (R)" aria-label="Restart run">↻</button>
+          <button class="icon-button" id="restartButton" type="button" title="Restart run" aria-label="Restart run">↻</button>
         </div>
       </header>
 
@@ -199,7 +199,7 @@
 
       <section class="work-area" aria-label="Caliper workbench">
         <div class="canvas-wrap">
-          <canvas id="gameCanvas" width="960" height="520" aria-label="Interactive vernier caliper on the foundry workbench. It has a fixed jaw, draggable movable jaw, main scale, 0.1 millimeter vernier scale, digital measurement indicator, and metal-part measuring area." aria-describedby="controlsHint"></canvas>
+          <canvas id="gameCanvas" width="960" height="520" aria-label="Interactive two-node vernier caliper. Drag Node A or Node B independently along the main scale; the distance between them is displayed dynamically." aria-describedby="controlsHint"></canvas>
           <div class="game-overlay hidden" id="gameOverlay" aria-hidden="true">
             <div class="overlay-panel">
               <span class="overlay-kicker" id="overlayKicker">PRECISION FOUNDRY · EST. 1894</span>
@@ -252,24 +252,32 @@
           <section class="caliper-panel">
             <div class="section-heading">
               <span class="section-index">02</span>
-              <h2>JAW CONTROL</h2>
-              <span class="caliper-value" id="jawValue">18.0 mm</span>
+              <h2>TWO-NODE CALIPER</h2>
+              <span class="caliper-value" id="jawValue" aria-label="Distance between nodes A and B">18.0 mm</span>
+            </div>
+            <div class="node-selectors" role="group" aria-label="Select adjustable measurement node">
+              <button class="node-selector" id="nodeAButton" type="button" aria-pressed="false">
+                <span>NODE A</span><strong id="nodeAValue">7.0 mm</strong>
+              </button>
+              <button class="node-selector is-selected" id="nodeBButton" type="button" aria-pressed="true">
+                <span>NODE B</span><strong id="nodeBValue">25.0 mm</strong>
+              </button>
             </div>
             <div class="adjust-controls">
-              <button class="adjust-button" type="button" data-adjust="-0.5" aria-label="Close jaw by 0.5 millimeters">−<small>0.5</small></button>
-              <button class="adjust-button" type="button" data-adjust="-0.1" aria-label="Close jaw by 0.1 millimeters">−<small>0.1</small></button>
-              <button class="adjust-button" type="button" data-adjust="0.1" aria-label="Open jaw by 0.1 millimeters">+<small>0.1</small></button>
-              <button class="adjust-button" type="button" data-adjust="0.5" aria-label="Open jaw by 0.5 millimeters">+<small>0.5</small></button>
+              <button class="adjust-button" type="button" data-adjust="-0.5" aria-label="Move selected node left by 0.5 millimeters">−<small>0.5</small></button>
+              <button class="adjust-button" type="button" data-adjust="-0.1" aria-label="Move selected node left by 0.1 millimeters">−<small>0.1</small></button>
+              <button class="adjust-button" type="button" data-adjust="0.1" aria-label="Move selected node right by 0.1 millimeters">+<small>0.1</small></button>
+              <button class="adjust-button" type="button" data-adjust="0.5" aria-label="Move selected node right by 0.5 millimeters">+<small>0.5</small></button>
             </div>
             <div class="caliper-status-row is-adjusting" id="caliperStatusIndicator" aria-live="polite">
               <i aria-hidden="true"></i>
-              <strong id="caliperStatusValue">ADJUST JAWS</strong>
-              <span id="caliperStatusDetail">Set both faces against the metal.</span>
+              <strong id="caliperStatusValue">NODE B SELECTED</strong>
+              <span id="caliperStatusDetail">Set both nodes on the part edges.</span>
             </div>
             <div class="action-controls">
               <button class="measure-button" id="measureButton" type="button"><span>MEASURE</span><kbd>SPACE</kbd></button>
               <div class="sort-controls">
-                <button class="sort-button accept-button" id="acceptButton" type="button"><span>✓</span> ACCEPT <kbd>A</kbd></button>
+                <button class="sort-button accept-button" id="acceptButton" type="button"><span>✓</span> ACCEPT <kbd>ENTER</kbd></button>
                 <button class="sort-button reject-button" id="rejectButton" type="button"><span>×</span> REJECT <kbd>D</kbd></button>
               </div>
               <button class="wipe-button" id="wipeButton" type="button"><span aria-hidden="true">✦</span> WIPE WATER FROM GLASS <kbd>W</kbd></button>
@@ -295,7 +303,7 @@
               <span class="water-level-status" id="waterLevelStatus">CHANNELS STEADY</span>
             </div>
           </section>
-          <p class="controls-hint" id="controlsHint">DRAG THE MOVING JAW · ← → FINE ADJUST · SHIFT + ← → COARSE</p>
+          <p class="controls-hint" id="controlsHint">DRAG EITHER NODE · A / B SELECT · ← → ADJUST · R RESET</p>
         </aside>
       </section>
 

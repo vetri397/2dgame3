@@ -250,6 +250,26 @@ button { font: inherit; }
 .accuracy-track.is-good i { background: #a6b27e; }
 .accuracy-detail { display: block; margin-top: 5px; color: #777b71; font: 7px var(--mono); }
 .caliper-value { margin-left: auto; color: var(--ember-light); font: 11px var(--mono); }
+.node-selectors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; padding: 10px 12px 0; }
+.node-selector {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 7px 9px;
+  border: 1px solid #414640;
+  background: #272b28;
+  color: #a8ada2;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.node-selector > span { color: #858b82; font: 7px var(--mono); letter-spacing: .8px; }
+.node-selector strong { color: #d3d5ca; font: 10px var(--mono); }
+.node-selector:hover { border-color: #7c806f; }
+.node-selector.is-selected { border-color: #84ada9; background: #283331; box-shadow: inset 0 0 12px rgba(111, 158, 150, .09); }
+.node-selector.is-selected > span, .node-selector.is-selected strong { color: #b6d3c7; }
+#nodeBButton.is-selected { border-color: #c18459; background: #332c25; box-shadow: inset 0 0 12px rgba(193, 132, 89, .09); }
+#nodeBButton.is-selected > span, #nodeBButton.is-selected strong { color: #efbd91; }
 .adjust-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding: 10px 12px; }
 .adjust-button {
   display: flex;
@@ -264,6 +284,7 @@ button { font: inherit; }
   cursor: pointer;
 }
 .adjust-button:hover { border-color: #b8673c; background: #332b25; }
+.adjust-button:focus-visible, .node-selector:focus-visible { outline: 2px solid #d5a77c; outline-offset: 2px; }
 .adjust-button small { color: #8b8d84; font-size: 8px; }
 .caliper-status-row {
   display: grid;

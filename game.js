@@ -7,6 +7,8 @@
   const PIXELS_PER_MM = 11;
   const MIN_JAW = 6;
   const MAX_JAW = 29;
+  const MAX_SCALE_MM = MAX_JAW + 9;
+  const PART_START_MM = 7;
   const MAX_MISTAKES = 3;
   const LEVELS = [
     { nominal: 18, tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
@@ -114,6 +116,10 @@
     readingState: $("#readingState"),
     hint: $("#measurementHint"),
     jaw: $("#jawValue"),
+    nodeAButton: $("#nodeAButton"),
+    nodeBButton: $("#nodeBButton"),
+    nodeAValue: $("#nodeAValue"),
+    nodeBValue: $("#nodeBValue"),
     accuracyValue: $("#accuracyValue"),
     accuracyTrack: $("#accuracyTrack"),
     accuracyBar: $("#accuracyBar"),
@@ -234,19 +240,45 @@
 
   class Caliper {
     constructor() {
-      this.gap = 18;
+      this.nodeA = PART_START_MM;
+      this.nodeB = PART_START_MM + 18;
+      this.selectedNode = "B";
       this.measured = false;
       this.reading = null;
     }
 
-    adjust(amount) {
-      if (this.measured) return;
-      this.gap = roundedTenth(clamp(this.gap + amount, MIN_JAW, MAX_JAW));
+    get gap() {
+      return roundedTenth(this.nodeB - this.nodeA);
     }
 
-    setGap(value) {
+    selectNode(node) {
+      this.selectedNode = node;
+    }
+
+    setNode(node, position) {
       if (this.measured) return;
-      this.gap = roundedTenth(clamp(value, MIN_JAW, MAX_JAW));
+      if (node === "A") {
+        const min = Math.max(0, this.nodeB - MAX_JAW);
+        const max = this.nodeB - MIN_JAW;
+        this.nodeA = roundedTenth(clamp(position, min, max));
+        return;
+      }
+      const min = this.nodeA + MIN_JAW;
+      const max = Math.min(this.nodeA + MAX_JAW, MAX_SCALE_MM);
+      this.nodeB = roundedTenth(clamp(position, min, max));
+    }
+
+    adjust(amount) {
+      if (this.measured) return;
+      const position = this.selectedNode === "A" ? this.nodeA : this.nodeB;
+      this.setNode(this.selectedNode, position + amount);
+    }
+
+    reset(nominal) {
+      this.nodeA = PART_START_MM;
+      this.nodeB = PART_START_MM + nominal;
+      this.selectedNode = "B";
+      this.release();
     }
 
     measure() {
@@ -281,7 +313,7 @@
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
       this.lastFrame = 0;
-      this.draggingJaw = false;
+      this.draggingNode = null;
       this.dragOffsetX = 0;
       this.flash = null;
       this.sound = new SoundEngine();
@@ -408,38 +440,66 @@
           this.refreshUI();
         });
       });
+      ui.nodeAButton.addEventListener("click", () => {
+        this.caliper.selectNode("A");
+        this.refreshUI();
+      });
+      ui.nodeBButton.addEventListener("click", () => {
+        this.caliper.selectNode("B");
+        this.refreshUI();
+      });
 
       canvas.addEventListener("pointerdown", (event) => {
         if (this.status !== "playing" || this.caliper.measured) return;
         const point = this.canvasPoint(event);
-        const jawX = ANCHOR_X + this.caliper.gap * PIXELS_PER_MM + 5;
-        if (Math.abs(point.x - jawX) < 37 && point.y > 180 && point.y < 432) {
-          this.draggingJaw = true;
-          this.dragOffsetX = point.x - jawX;
-          canvas.setPointerCapture(event.pointerId);
-          this.caliper.setGap((point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
-          this.refreshUI();
-        }
-      });
-      canvas.addEventListener("pointermove", (event) => {
-        if (!this.draggingJaw) return;
-        const point = this.canvasPoint(event);
-        this.caliper.setGap((point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
+        if (point.y <= 180 || point.y >= 444) return;
+        const nodes = [
+          { id: "A", x: ANCHOR_X + this.caliper.nodeA * PIXELS_PER_MM + 5 },
+          { id: "B", x: ANCHOR_X + this.caliper.nodeB * PIXELS_PER_MM + 5 }
+        ];
+        const node = nodes
+          .filter((candidate) => Math.abs(point.x - candidate.x) < 37)
+          .sort((left, right) => Math.abs(point.x - left.x) - Math.abs(point.x - right.x))[0];
+        if (!node) return;
+        this.draggingNode = node.id;
+        this.caliper.selectNode(node.id);
+        this.dragOffsetX = point.x - node.x;
+        canvas.setPointerCapture(event.pointerId);
+        this.caliper.setNode(node.id, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
         this.refreshUI();
       });
-      canvas.addEventListener("pointerup", () => { this.draggingJaw = false; this.dragOffsetX = 0; });
-      canvas.addEventListener("pointercancel", () => { this.draggingJaw = false; this.dragOffsetX = 0; });
-      canvas.addEventListener("lostpointercapture", () => { this.draggingJaw = false; this.dragOffsetX = 0; });
+      canvas.addEventListener("pointermove", (event) => {
+        if (!this.draggingNode) return;
+        const point = this.canvasPoint(event);
+        this.caliper.setNode(this.draggingNode, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
+        this.refreshUI();
+      });
+      const releaseNodeDrag = () => {
+        this.draggingNode = null;
+        this.dragOffsetX = 0;
+      };
+      canvas.addEventListener("pointerup", releaseNodeDrag);
+      canvas.addEventListener("pointercancel", releaseNodeDrag);
+      canvas.addEventListener("lostpointercapture", releaseNodeDrag);
 
       window.addEventListener("keydown", (event) => {
         if (this.status === "menu") return;
         const target = event.target;
         if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
         const key = event.key.toLowerCase();
+        if ([" ", "enter"].includes(key) && target instanceof HTMLElement) {
+          const activationTarget = target.closest("button, a, [role='button'], summary");
+          if (activationTarget) {
+            if (key === "enter" && this.caliper.measured && activationTarget.id === "measureButton") this.sort(true);
+            return;
+          }
+        }
         if (["arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
-        if (key === "r") this.restart();
-        if (key === " " || key === "enter") this.measure();
-        if (key === "a") this.sort(true);
+        if (key === "r") this.resetMeasurement();
+        if (key === "a") this.caliper.selectNode("A");
+        if (key === "b") this.caliper.selectNode("B");
+        if (key === " " || (key === "enter" && !this.caliper.measured)) this.measure();
+        if (key === "enter" && this.caliper.measured) this.sort(true);
         if (key === "d") this.sort(false);
         if (key === "w") this.wipeGlass();
         if (key === "arrowleft") this.caliper.adjust(event.shiftKey ? -0.5 : -0.1);
@@ -550,9 +610,21 @@
       this.refreshUI();
     }
 
+    resetMeasurement() {
+      if (this.status !== "playing") return;
+      this.caliper.reset(this.level.nominal);
+      this.draggingNode = null;
+      this.dragOffsetX = 0;
+      this.sound.play("click");
+      this.flash = { text: "MEASUREMENT RESET", color: "#b9c9b0", until: this.elapsed + 1 };
+      this.refreshUI();
+    }
+
     resetLevel() {
       this.level = LEVELS[this.levelIndex];
       this.seedAtmosphere();
+      this.draggingNode = null;
+      this.dragOffsetX = 0;
       this.elapsed = 0;
       this.remaining = this.level.seconds;
       this.waterLevel = this.level.waterBase;
@@ -561,9 +633,8 @@
       this.hazardNumber = 0;
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
-      this.caliper.gap = this.level.nominal;
-      this.caliper.release();
       this.part = PartFactory.create(this.level);
+      this.caliper.reset(this.level.nominal);
       this.flash = null;
     }
 
@@ -588,11 +659,19 @@
       }
       this.caliper.measure();
       this.sound.play("measure");
-      const accurate = Math.abs(this.caliper.reading - this.part.width) <= this.level.accuracy;
+      const contactErrors = this.getContactErrors();
+      const accurate = Math.max(Math.abs(contactErrors.a), Math.abs(contactErrors.b)) <= this.level.accuracy;
       const insideSpec = Math.abs(this.caliper.reading - this.level.nominal) <= this.level.tolerance;
       this.caliper.lastAccurate = accurate;
       this.caliper.lastInsideSpec = insideSpec;
       this.refreshUI();
+    }
+
+    getContactErrors() {
+      return {
+        a: this.caliper.nodeA - PART_START_MM,
+        b: this.caliper.nodeB - (PART_START_MM + this.part.width)
+      };
     }
 
     sort(accept) {
@@ -633,8 +712,7 @@
 
     nextPart() {
       this.part = PartFactory.create(this.level);
-      this.caliper.release();
-      this.caliper.gap = this.level.nominal;
+      this.caliper.reset(this.level.nominal);
     }
 
     wipeGlass() {
@@ -725,7 +803,8 @@
       const levelNumber = this.levelIndex + 1;
       const low = this.remaining <= 12 && this.status === "playing";
       const partsRemaining = this.level.quota - this.goodParts;
-      const measurementError = Math.abs(this.caliper.gap - this.part.width);
+      const contactErrors = this.getContactErrors();
+      const measurementError = Math.max(Math.abs(contactErrors.a), Math.abs(contactErrors.b));
       const accuracyPercent = Math.round(clamp(100 - (measurementError / this.level.accuracy) * 50, 0, 100));
       const accurateContact = measurementError <= this.level.accuracy;
       const inTargetBand = this.caliper.gap >= this.level.nominal - this.level.tolerance
@@ -749,6 +828,12 @@
       ui.nominal.textContent = `${formatMm(this.level.nominal)} mm`;
       ui.tolerance.textContent = `±${formatMm(this.level.tolerance)} mm`;
       ui.jaw.textContent = `${formatMm(this.caliper.gap)} mm`;
+      ui.nodeAValue.textContent = `${formatMm(this.caliper.nodeA)} mm`;
+      ui.nodeBValue.textContent = `${formatMm(this.caliper.nodeB)} mm`;
+      ui.nodeAButton.classList.toggle("is-selected", this.caliper.selectedNode === "A");
+      ui.nodeBButton.classList.toggle("is-selected", this.caliper.selectedNode === "B");
+      ui.nodeAButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "A"));
+      ui.nodeBButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "B"));
       ui.caliperSpecStatus.textContent = inTargetBand ? "WITHIN BAND" : "OUTSIDE BAND";
       ui.caliperSpecStatus.className = inTargetBand ? "within-band" : "outside-band";
       const scaleMin = this.level.nominal - 1;
@@ -762,7 +847,8 @@
       ui.accuracyValue.textContent = this.caliper.measured
         ? `${this.caliper.lastAccurate ? "VERIFIED" : "MISALIGNED"} · ${accuracyPercent}%`
         : `${accurateContact ? "CONTACT READY" : "ADJUST"} · ${accuracyPercent}%`;
-      ui.accuracyDetail.textContent = `Jaw error ±${measurementError.toFixed(2)} mm · limit ±${formatMm(this.level.accuracy)} mm`;
+      const signedError = (error) => `${error > 0 ? "+" : ""}${error.toFixed(2)}`;
+      ui.accuracyDetail.textContent = `A ${signedError(contactErrors.a)} mm · B ${signedError(contactErrors.b)} mm · limit ±${formatMm(this.level.accuracy)} mm`;
       updateProgressBar(ui.accuracyBar, accuracyPercent, 100);
       ui.accuracyTrack.classList.toggle("is-good", accurateContact);
       ui.accuracyTrack.classList.toggle("is-poor", !accurateContact);
@@ -778,14 +864,15 @@
         ui.caliperStatusIndicator.classList.add("is-warning");
       } else if (accurateContact) {
         ui.caliperStatusValue.textContent = "CONTACT READY";
-        ui.caliperStatusDetail.textContent = "Both jaw faces are seated.";
+        ui.caliperStatusDetail.textContent = "Both nodes meet the part edges.";
         ui.caliperStatusIndicator.classList.add("is-ready");
       } else {
-        const direction = this.caliper.gap > this.part.width ? "GAP" : "PINCH";
-        ui.caliperStatusValue.textContent = `${direction} · ${measurementError.toFixed(2)} mm`;
-        ui.caliperStatusDetail.textContent = this.caliper.gap > this.part.width
-          ? "Close the jaw to meet the far edge."
-          : "Open the jaw to release the part.";
+        const node = Math.abs(contactErrors.a) >= Math.abs(contactErrors.b) ? "A" : "B";
+        const error = contactErrors[node.toLowerCase()];
+        ui.caliperStatusValue.textContent = `NODE ${node} · ${Math.abs(error).toFixed(2)} mm`;
+        ui.caliperStatusDetail.textContent = node === "A"
+          ? "Align Node A with the left part edge."
+          : "Align Node B with the right part edge.";
         ui.caliperStatusIndicator.classList.add("is-adjusting");
       }
 
@@ -812,14 +899,14 @@
         ui.readingState.className = `reading-state ${this.caliper.lastInsideSpec ? "in-spec" : "out-spec"}`;
         ui.hint.textContent = this.caliper.lastAccurate
           ? "Reading locked. Sort this casting."
-          : "Jaw contact is off. Sort carefully or recheck next time.";
+          : "Node contact is off. Press R to reset and realign.";
       } else {
         ui.reading.innerHTML = "—<small> mm</small>";
         ui.readingState.textContent = "AWAITING";
         ui.readingState.className = "reading-state";
         ui.hint.textContent = this.elapsed < this.fogUntil
           ? "Glass is wet. Wipe it clear to read the scale."
-          : "Set the jaws to touch both edges.";
+          : "Align Nodes A and B with the part edges.";
       }
       this.refreshHazard();
     }
@@ -843,7 +930,7 @@
       } else {
         ui.hazardIcon.textContent = "↗";
         ui.hazardTitle.textContent = active ? "CHARCOAL DRAFT" : "DRAFT APPROACHING";
-        ui.hazardMessage.textContent = active ? "The moving jaw is being nudged." : "Secure your reading; hot air is shifting.";
+        ui.hazardMessage.textContent = active ? "The selected node is being nudged." : "Secure both nodes; hot air is shifting.";
       }
       ui.hazardCountdown.textContent = `${Math.max(0, Math.ceil((active ? this.hazard.endsAt : this.hazard.startsAt) - this.elapsed))}s`;
     }
@@ -1542,7 +1629,7 @@
 
     drawPart(time) {
       const actualWidth = this.part.width * PIXELS_PER_MM;
-      const x = ANCHOR_X;
+      const x = ANCHOR_X + PART_START_MM * PIXELS_PER_MM;
       const y = 299;
       const breath = Math.sin(time * 4) * 0.025 + 0.975;
       const metal = ctx.createLinearGradient(x, y, x + actualWidth, y + 66);
@@ -1601,11 +1688,14 @@
     }
 
     drawCaliper() {
-      const movingX = ANCHOR_X + this.caliper.gap * PIXELS_PER_MM;
+      const nodeAX = ANCHOR_X + this.caliper.nodeA * PIXELS_PER_MM;
+      const nodeBX = ANCHOR_X + this.caliper.nodeB * PIXELS_PER_MM;
       const jawY = 218;
       const baseY = 384;
-      const scaleEndMm = MAX_JAW + 9;
-      const endX = ANCHOR_X + scaleEndMm * PIXELS_PER_MM + 24;
+      const scaleStartX = ANCHOR_X - 9 * PIXELS_PER_MM;
+      const scaleEndX = ANCHOR_X + (MAX_SCALE_MM + 9) * PIXELS_PER_MM;
+      const railStartX = scaleStartX - 12;
+      const railEndX = scaleEndX + 12;
       const rail = ctx.createLinearGradient(0, baseY, 0, baseY + 16);
       rail.addColorStop(0, "#777e78");
       rail.addColorStop(0.16, "#bdc0b4");
@@ -1613,17 +1703,17 @@
       rail.addColorStop(0.72, "#414743");
       rail.addColorStop(1, "#252a28");
       ctx.fillStyle = "#161a18";
-      ctx.fillRect(ANCHOR_X - 23, baseY + 3, endX - ANCHOR_X + 48, 17);
+      ctx.fillRect(railStartX - 4, baseY + 3, railEndX - railStartX + 8, 17);
       ctx.fillStyle = rail;
-      ctx.fillRect(ANCHOR_X - 19, baseY, endX - ANCHOR_X + 38, 15);
+      ctx.fillRect(railStartX, baseY, railEndX - railStartX, 15);
       ctx.fillStyle = "rgba(235, 238, 222, .58)";
-      ctx.fillRect(ANCHOR_X - 17, baseY + 1, endX - ANCHOR_X + 34, 1);
+      ctx.fillRect(railStartX + 2, baseY + 1, railEndX - railStartX - 4, 1);
       ctx.fillStyle = "rgba(18, 22, 20, .58)";
-      ctx.fillRect(ANCHOR_X - 17, baseY + 13, endX - ANCHOR_X + 34, 2);
+      ctx.fillRect(railStartX + 2, baseY + 13, railEndX - railStartX - 4, 2);
 
       ctx.strokeStyle = "#2d322f";
       ctx.lineWidth = 1;
-      for (let subdivision = 0; subdivision <= scaleEndMm * 2; subdivision += 1) {
+      for (let subdivision = 0; subdivision <= MAX_SCALE_MM * 2; subdivision += 1) {
         const mm = subdivision / 2;
         const x = ANCHOR_X + mm * PIXELS_PER_MM;
         const major = subdivision % 10 === 0;
@@ -1643,89 +1733,60 @@
       ctx.textAlign = "left";
       ctx.fillStyle = "#353b37";
       ctx.font = "7px 'DM Mono', monospace";
-      ctx.fillText("mm", endX + 4, 380);
+      ctx.fillText("mm", ANCHOR_X + MAX_SCALE_MM * PIXELS_PER_MM + 5, 380);
 
-      const carriage = ctx.createLinearGradient(movingX - 14, 0, movingX + 98, 0);
-      carriage.addColorStop(0, "#454b47");
-      carriage.addColorStop(0.16, "#a2a79c");
-      carriage.addColorStop(0.3, "#656c66");
-      carriage.addColorStop(0.72, "#454b47");
-      carriage.addColorStop(1, "#282e2b");
-      ctx.fillStyle = "#171b19";
-      ctx.fillRect(movingX - 15, 390, 115, 34);
-      ctx.fillStyle = carriage;
-      ctx.fillRect(movingX - 13, 389, 111, 30);
-      ctx.strokeStyle = "#c6c7b9";
-      ctx.strokeRect(movingX - 13, 389, 111, 30);
-      ctx.fillStyle = "#282e2b";
-      ctx.fillRect(movingX - 8, 392, 100, 23);
-      ctx.fillStyle = "rgba(228, 228, 210, .4)";
-      ctx.fillRect(movingX - 8, 392, 100, 1);
-      ctx.strokeStyle = "#b9bbae";
-      ctx.lineWidth = 1;
-      for (let division = 0; division <= 10; division += 1) {
-        const x = movingX + division * (PIXELS_PER_MM * 0.9);
-        const major = division % 2 === 0;
-        ctx.beginPath();
-        ctx.moveTo(x, 394);
-        ctx.lineTo(x, major ? 406 : 401);
-        ctx.stroke();
-        if (major) {
-          ctx.fillStyle = "#d1cdbb";
-          ctx.font = "6px 'DM Mono', monospace";
-          ctx.textAlign = "center";
-          ctx.fillText(String(division), x, 414);
-        }
-      }
-      const vernierDivision = Math.round((this.caliper.gap - Math.floor(this.caliper.gap)) * 10) % 10;
-      const alignedX = movingX + vernierDivision * (PIXELS_PER_MM * 0.9);
-      ctx.fillStyle = "#f0b879";
+      const contactErrors = this.getContactErrors();
+      const contact = Math.max(Math.abs(contactErrors.a), Math.abs(contactErrors.b)) <= this.level.accuracy;
+      const selectedA = this.caliper.selectedNode === "A";
+      const selectedB = this.caliper.selectedNode === "B";
+      this.drawJaw(nodeAX, jawY, "A", selectedA);
+      this.drawJaw(nodeBX, jawY, "B", selectedB);
+      ctx.strokeStyle = selectedA ? "#83b4b1" : "#656b63";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(alignedX, 396, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#c2a47e";
-      ctx.font = "6px 'DM Mono', monospace";
-      ctx.textAlign = "right";
-      ctx.fillText("0.1 mm VERNIER", movingX + 92, 430);
-      ctx.textAlign = "left";
+      ctx.moveTo(nodeAX, baseY + 11);
+      ctx.lineTo(nodeAX, 400);
+      ctx.stroke();
+      ctx.strokeStyle = selectedB ? "#e5aa77" : "#656b63";
+      ctx.beginPath();
+      ctx.moveTo(nodeBX, baseY + 11);
+      ctx.lineTo(nodeBX, 423);
+      ctx.stroke();
+      this.drawNodeVernier(nodeAX, this.caliper.nodeA, "A", 400, -1, selectedA);
+      this.drawNodeVernier(nodeBX, this.caliper.nodeB, "B", 423, 1, selectedB);
 
-      this.drawJaw(ANCHOR_X, jawY, false, "FIXED");
-      this.drawJaw(movingX, jawY, true, "SLIDE");
-
-      const jawGap = this.caliper.gap - this.part.width;
-      const contact = Math.abs(jawGap) <= this.level.accuracy;
       ctx.fillStyle = contact ? "#a4b67b" : "#d5885e";
       ctx.font = "8px 'DM Mono', monospace";
       ctx.textAlign = "center";
-      ctx.fillText(this.caliper.measured ? "LOCKED" : contact ? "CONTACT" : jawGap > 0 ? "GAP" : "PINCH", movingX + 7, 211);
+      ctx.fillText(this.caliper.measured ? "LOCKED" : contact ? "BOTH CONTACT" : `ALIGN NODE ${Math.abs(contactErrors.a) >= Math.abs(contactErrors.b) ? "A" : "B"}`, (nodeAX + nodeBX) / 2, 211);
       ctx.textAlign = "left";
 
       ctx.strokeStyle = contact ? "#a9be82" : "#d5976d";
       ctx.fillStyle = contact ? "#a9be82" : "#d5976d";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(ANCHOR_X, 198);
-      ctx.lineTo(movingX, 198);
-      ctx.moveTo(ANCHOR_X, 195);
-      ctx.lineTo(ANCHOR_X, 216);
-      ctx.moveTo(movingX, 195);
-      ctx.lineTo(movingX, 216);
+      ctx.moveTo(nodeAX, 198);
+      ctx.lineTo(nodeBX, 198);
+      ctx.moveTo(nodeAX, 195);
+      ctx.lineTo(nodeAX, 216);
+      ctx.moveTo(nodeBX, 195);
+      ctx.lineTo(nodeBX, 216);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(ANCHOR_X, 198);
-      ctx.lineTo(ANCHOR_X + 7, 194);
-      ctx.lineTo(ANCHOR_X + 7, 202);
+      ctx.moveTo(nodeAX, 198);
+      ctx.lineTo(nodeAX + 7, 194);
+      ctx.lineTo(nodeAX + 7, 202);
       ctx.closePath();
       ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(movingX, 198);
-      ctx.lineTo(movingX - 7, 194);
-      ctx.lineTo(movingX - 7, 202);
+      ctx.moveTo(nodeBX, 198);
+      ctx.lineTo(nodeBX - 7, 194);
+      ctx.lineTo(nodeBX - 7, 202);
       ctx.closePath();
       ctx.fill();
       ctx.font = "9px 'DM Mono', monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`${formatMm(this.caliper.reading ?? this.caliper.gap)} mm`, (ANCHOR_X + movingX) / 2, 187);
+      ctx.fillText(`${formatMm(this.caliper.reading ?? this.caliper.gap)} mm`, (nodeAX + nodeBX) / 2, 187);
       ctx.textAlign = "left";
 
       const displayX = 805;
@@ -1738,7 +1799,7 @@
       ctx.fillRect(displayX + 6, 338, 120, 35);
       ctx.fillStyle = "#a8ba8d";
       ctx.font = "6px 'DM Mono', monospace";
-      ctx.fillText(this.caliper.measured ? "MEASURE LOCKED" : "LIVE MEASUREMENT", displayX + 9, 334);
+      ctx.fillText(this.caliper.measured ? "NODE SPAN · LOCKED" : "NODE SPAN · LIVE", displayX + 9, 334);
       ctx.fillStyle = this.elapsed < this.fogUntil ? "#889087" : "#d9edbd";
       ctx.font = "19px 'DM Mono', monospace";
       ctx.textAlign = "right";
@@ -1752,28 +1813,73 @@
       ctx.fillText("VERNIER CALIPER / Mk. IV", displayX + 8, 383);
     }
 
-    drawJaw(x, y, moving, label) {
+    drawNodeVernier(nodeX, position, node, y, direction, selected) {
+      const width = 9 * PIXELS_PER_MM;
+      const left = direction < 0 ? nodeX - width : nodeX;
+      const accent = node === "A" ? "#88b9b6" : "#df9a68";
+      ctx.fillStyle = "#191e1c";
+      ctx.fillRect(left, y, width, 20);
+      ctx.fillStyle = selected ? "#414b46" : "#303632";
+      ctx.fillRect(left + 1, y + 1, width - 2, 18);
+      ctx.strokeStyle = selected ? accent : "#73796f";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(left, y, width, 20);
+      const step = PIXELS_PER_MM * 0.9;
+      for (let division = 0; division <= 10; division += 1) {
+        const x = nodeX + direction * division * step;
+        const major = division % 2 === 0;
+        ctx.strokeStyle = major ? "#d0d0bf" : "#93998f";
+        ctx.beginPath();
+        ctx.moveTo(x, y + 2);
+        ctx.lineTo(x, y + (major ? 12 : 8));
+        ctx.stroke();
+        if (major) {
+          ctx.fillStyle = "#c5c6b8";
+          ctx.font = "5px 'DM Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(String(division), x, y + 18);
+        }
+      }
+      const fraction = Math.round((position - Math.floor(position)) * 10) % 10;
+      const alignedX = nodeX + direction * fraction * step;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(alignedX, y + 4, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = selected ? accent : "#a5a99f";
+      ctx.font = "6px 'DM Mono', monospace";
+      ctx.textAlign = direction < 0 ? "right" : "left";
+      ctx.fillText(`NODE ${node}`, direction < 0 ? left - 5 : left + width + 5, y + 13);
+      ctx.textAlign = "left";
+    }
+
+    drawJaw(x, y, node, selected) {
+      const moving = node === "B";
       const jawLeft = moving ? x : x - 13;
       const jawWidth = 13;
       const metal = ctx.createLinearGradient(jawLeft, 0, jawLeft + jawWidth, 0);
-      metal.addColorStop(0, moving ? "#684735" : "#505752");
-      metal.addColorStop(0.18, moving ? "#d19a70" : "#d1d2c4");
-      metal.addColorStop(0.42, moving ? "#a96942" : "#929990");
-      metal.addColorStop(0.82, moving ? "#875438" : "#666e68");
-      metal.addColorStop(1, moving ? "#4c382c" : "#414743");
+      const base = node === "A" ? "#47706d" : "#875438";
+      const highlight = node === "A" ? "#9dc9c2" : "#e4ae7f";
+      metal.addColorStop(0, selected ? "#35403b" : "#414743");
+      metal.addColorStop(0.18, selected ? highlight : "#a7aaa0");
+      metal.addColorStop(0.42, selected ? base : "#777e77");
+      metal.addColorStop(0.82, selected ? "#596963" : "#606660");
+      metal.addColorStop(1, "#333936");
+      ctx.shadowColor = selected ? highlight : "transparent";
+      ctx.shadowBlur = selected ? 7 : 0;
       ctx.fillStyle = "rgba(0, 0, 0, .35)";
       ctx.fillRect(jawLeft + 3, y + 11, jawWidth, 150);
       ctx.fillStyle = metal;
       ctx.fillRect(jawLeft, y + 3, jawWidth, 153);
-      ctx.fillStyle = moving ? "#e2b184" : "#e0dfd0";
+      ctx.fillStyle = selected ? highlight : "#c8cabd";
       ctx.fillRect(moving ? jawLeft : x - 1, y + 4, 2, 147);
       ctx.fillStyle = "rgba(27, 30, 28, .58)";
       ctx.fillRect(moving ? jawLeft + jawWidth - 2 : jawLeft, y + 7, 2, 140);
-      ctx.fillStyle = moving ? "#bd7b50" : "#8b928a";
+      ctx.fillStyle = selected ? base : "#747b74";
       ctx.fillRect(jawLeft - 3, y + 150, jawWidth + 6, 12);
-      ctx.fillStyle = moving ? "#e0a072" : "#c1c5b8";
+      ctx.fillStyle = selected ? highlight : "#b5b9ae";
       ctx.fillRect(jawLeft - 2, y + 150, jawWidth + 4, 2);
-      ctx.strokeStyle = moving ? "#e6b486" : "#d2d3c4";
+      ctx.strokeStyle = selected ? highlight : "#b2b7ad";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(jawLeft + 2, y + 13);
@@ -1786,18 +1892,19 @@
         ctx.beginPath();
         ctx.arc(jawLeft + jawWidth / 2, rivetY, 2.4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = moving ? "#e0b08a" : "#c3c6b9";
+        ctx.fillStyle = selected ? highlight : "#c3c6b9";
         ctx.beginPath();
         ctx.arc(jawLeft + jawWidth / 2 - 0.5, rivetY - 0.5, 1, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = moving ? "#e5b181" : "#d0d0c2";
+      ctx.fillStyle = selected ? highlight : "#c4c6bc";
       ctx.font = "6px 'DM Mono', monospace";
       ctx.textAlign = "center";
-      ctx.fillText(label, moving ? x + 25 : x - 20, y + 25);
+      ctx.fillText(`NODE ${node}`, moving ? x + 26 : x - 21, y + 25);
       ctx.textAlign = "left";
+      ctx.shadowBlur = 0;
       if (moving) {
-        ctx.fillStyle = "#efb47f";
+        ctx.fillStyle = selected ? highlight : "#9c744f";
         ctx.beginPath();
         ctx.moveTo(x - 5, y - 7);
         ctx.lineTo(x + 18, y - 7);
@@ -1805,7 +1912,7 @@
         ctx.lineTo(x - 2, y + 2);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = "#4c3528";
+        ctx.fillStyle = "#4c493e";
         ctx.fillRect(x + 2, y - 5, 9, 2);
       }
     }
@@ -1822,7 +1929,7 @@
         ctx.font = "8px 'DM Mono', monospace";
         ctx.fillText(warning ? "HAZARD INCOMING" : this.hazard.kind === "water" ? "WATER ON GLASS" : "CHARCOAL DRAFT", 534, 106);
         ctx.fillStyle = "#aaa99d";
-        ctx.fillText(warning ? "PREPARE YOUR MEASURE" : this.hazard.kind === "water" ? "[W] WIPE SCALE" : "HOLD THE MOVING JAW", 534, 121);
+        ctx.fillText(warning ? "PREPARE YOUR MEASURE" : this.hazard.kind === "water" ? "[W] WIPE SCALE" : "WATCH THE SELECTED NODE", 534, 121);
       }
       if (this.flash && this.elapsed < this.flash.until) {
         const alpha = clamp((this.flash.until - this.elapsed) * 2, 0, 1);
@@ -1838,10 +1945,11 @@
         ctx.textAlign = "left";
         ctx.globalAlpha = 1;
       }
-      if (this.draggingJaw) {
+      if (this.draggingNode) {
         ctx.fillStyle = "rgba(234, 224, 203, .67)";
         ctx.font = "8px 'DM Mono', monospace";
-        ctx.fillText("DRAG TO SET WIDTH", 36, 468);
+        const position = this.draggingNode === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+        ctx.fillText(`DRAG NODE ${this.draggingNode} · ${formatMm(position)} mm`, 36, 468);
       }
     }
 
