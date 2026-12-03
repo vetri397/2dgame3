@@ -62,6 +62,36 @@
       message: "ACCEPT a measured width inside the range; REJECT one outside it. Correctly sort all {quota} parts to complete this Easy shift."
     }
   };
+  const INTERACTIVE_TUTORIAL_STEPS = [
+    {
+      title: "What is a vernier caliper?",
+      instruction: "A vernier caliper measures a part's exact width. Its two jaws touch opposite edges; the sliding scale shows the distance between them."
+    },
+    {
+      title: "What do Nodes A and B control?",
+      instruction: "Node A positions the left jaw. Node B positions the right jaw. Select both handles below to see that they move independently."
+    },
+    {
+      title: "Adjust the jaws",
+      instruction: "Drag either handle, use its slider, or select A/B and press the arrow keys. Move both jaws to the sample part's edges."
+    },
+    {
+      title: "Read the measurement",
+      instruction: "The live span is the distance from Node A to Node B. Lock a reading to see the width in millimeters."
+    },
+    {
+      title: "Understand tolerance",
+      instruction: "Tolerance is the allowed range around a target. For 20.0 mm ±0.5 mm, widths from 19.5 to 20.5 mm are in range."
+    },
+    {
+      title: "Accept an in-range part",
+      instruction: "This sample is 20.3 mm, inside the 19.5–20.5 mm band. Choose ACCEPT to route it to the good-parts bin."
+    },
+    {
+      title: "Reject an out-of-range part",
+      instruction: "This sample is 20.8 mm, outside the allowed band. Choose REJECT. Finish this action to complete the tutorial."
+    }
+  ];
   const PART_TYPES = [
     { id: "rod", name: "SMALL IRON ROD", minimumTarget: 9, maximumTarget: 13 },
     { id: "plate", name: "METAL PLATE", minimumTarget: 14, maximumTarget: 20 },
@@ -218,7 +248,28 @@
     contrast: $("#contrastSetting"),
     tutorialPanel: $("#tutorialPanel"),
     tutorialStep: $("#tutorialStep"),
-    tutorialInstruction: $("#tutorialInstruction")
+    tutorialInstruction: $("#tutorialInstruction"),
+    tutorialStepCounter: $("#tutorialStepCounter"),
+    tutorialProgressBar: $("#tutorialProgressBar"),
+    tutorialTitle: $("#tutorialTitle"),
+    interactiveTutorialInstruction: $("#interactiveTutorialInstruction"),
+    tutorialDemo: $("#tutorialDemo"),
+    tutorialTrack: $("#tutorialTrack"),
+    tutorialPart: $("#tutorialPart"),
+    tutorialNodeA: $("#tutorialNodeA"),
+    tutorialNodeB: $("#tutorialNodeB"),
+    tutorialReadoutLabel: $("#tutorialReadoutLabel"),
+    tutorialReadout: $("#tutorialReadout"),
+    tutorialSortZones: $("#tutorialSortZones"),
+    tutorialAcceptedZone: $("#tutorialAcceptedZone"),
+    tutorialRejectedZone: $("#tutorialRejectedZone"),
+    tutorialControls: $("#tutorialControls"),
+    tutorialFeedback: $("#tutorialFeedback"),
+    tutorialSuccess: $("#tutorialSuccess"),
+    tutorialPrevious: $("#tutorialPrevious"),
+    tutorialReplay: $("#tutorialReplay"),
+    tutorialSkip: $("#tutorialSkip"),
+    tutorialNext: $("#tutorialNext")
   };
 
   const formatMm = (value) => Number(value).toFixed(1);
@@ -385,6 +436,7 @@
       this.partArrival = null;
       this.impactEffects = [];
       this.tutorial = null;
+      this.interactiveTutorial = this.createInteractiveTutorialState();
       this.partDelivered = false;
       this.zonePulse = null;
       this.part = PartFactory.create(this.level);
@@ -480,7 +532,7 @@
       });
       ui.howToPlayButton.addEventListener("click", () => {
         this.sound.play("menu");
-        this.openDialog(ui.howToPlayDialog);
+        this.openTutorial();
       });
       ui.settingsButton.addEventListener("click", () => {
         this.sound.play("menu");
@@ -506,6 +558,38 @@
           if (event.target === dialog) dialog.close();
         });
       });
+      ui.howToPlayDialog.addEventListener("close", () => {
+        this.interactiveTutorial.isOpen = false;
+        this.interactiveTutorial.draggingNode = null;
+      });
+      ui.howToPlayDialog.addEventListener("keydown", (event) => this.handleTutorialKeydown(event));
+      ui.tutorialPrevious.addEventListener("click", () => this.moveTutorial(-1));
+      ui.tutorialNext.addEventListener("click", () => this.moveTutorial(1));
+      ui.tutorialReplay.addEventListener("click", () => this.replayTutorial());
+      ui.tutorialSkip.addEventListener("click", () => this.skipTutorial());
+      ui.tutorialNodeA.addEventListener("click", () => this.selectTutorialNode("A"));
+      ui.tutorialNodeB.addEventListener("click", () => this.selectTutorialNode("B"));
+      ui.tutorialTrack.addEventListener("pointerdown", (event) => {
+        if (this.interactiveTutorial.step !== 2) return;
+        const node = event.target.closest("[data-demo-node]");
+        if (!node) return;
+        this.interactiveTutorial.draggingNode = node.dataset.demoNode;
+        this.interactiveTutorial.activeNode = this.interactiveTutorial.draggingNode;
+        ui.tutorialTrack.setPointerCapture(event.pointerId);
+        this.moveTutorialNode(this.interactiveTutorial.draggingNode, this.tutorialNodePosition(event.clientX));
+      });
+      ui.tutorialTrack.addEventListener("pointermove", (event) => {
+        const node = this.interactiveTutorial.draggingNode;
+        if (this.interactiveTutorial.step !== 2 || !node) return;
+        this.moveTutorialNode(node, this.tutorialNodePosition(event.clientX));
+      });
+      ["pointerup", "pointercancel", "lostpointercapture"].forEach((eventName) => {
+        ui.tutorialTrack.addEventListener(eventName, () => {
+          this.interactiveTutorial.draggingNode = null;
+        });
+      });
+      ui.tutorialControls.addEventListener("input", (event) => this.handleTutorialControlInput(event));
+      ui.tutorialControls.addEventListener("click", (event) => this.handleTutorialControlClick(event));
       $("#volumeSetting").addEventListener("input", (event) => {
         this.sound.setVolume(Number(event.target.value) / 100);
         ui.volumeValue.textContent = `${event.target.value}%`;
@@ -596,6 +680,314 @@
         if (key === "arrowright") this.adjustSelectedNode(event.shiftKey ? 0.5 : 0.1);
         this.refreshUI();
       });
+    }
+
+    createInteractiveTutorialState() {
+      return {
+        step: 0,
+        isOpen: false,
+        completed: false,
+        selectedNodes: { A: false, B: false },
+        movedNodes: { A: false, B: false },
+        activeNode: "A",
+        nodeA: 4,
+        nodeB: 24,
+        reading: null,
+        readingTaken: false,
+        toleranceCorrect: false,
+        acceptCorrect: false,
+        rejectCorrect: false,
+        feedback: "",
+        draggingNode: null
+      };
+    }
+
+    openTutorial() {
+      this.interactiveTutorial = this.createInteractiveTutorialState();
+      this.interactiveTutorial.isOpen = true;
+      this.renderInteractiveTutorial();
+      this.openDialog(ui.howToPlayDialog);
+    }
+
+    skipTutorial() {
+      if (ui.howToPlayDialog.open) ui.howToPlayDialog.close();
+    }
+
+    replayTutorial() {
+      this.interactiveTutorial = this.createInteractiveTutorialState();
+      this.interactiveTutorial.isOpen = ui.howToPlayDialog.open;
+      this.renderInteractiveTutorial();
+      this.sound.play("menu");
+    }
+
+    canAdvanceTutorial() {
+      const state = this.interactiveTutorial;
+      if (state.completed) return true;
+      if (state.step === 0) return true;
+      if (state.step === 1) return state.selectedNodes.A && state.selectedNodes.B;
+      if (state.step === 2) return state.movedNodes.A && state.movedNodes.B;
+      if (state.step === 3) return state.readingTaken;
+      if (state.step === 4) return state.toleranceCorrect;
+      if (state.step === 5) return state.acceptCorrect;
+      return state.step === 6
+        && state.selectedNodes.A
+        && state.selectedNodes.B
+        && state.movedNodes.A
+        && state.movedNodes.B
+        && state.readingTaken
+        && state.toleranceCorrect
+        && state.acceptCorrect
+        && state.rejectCorrect;
+    }
+
+    moveTutorial(direction) {
+      const state = this.interactiveTutorial;
+      if (state.completed) {
+        if (direction > 0) ui.howToPlayDialog.close();
+        return;
+      }
+      if (direction < 0) {
+        state.step = Math.max(0, state.step - 1);
+        state.feedback = "";
+      } else {
+        if (!this.canAdvanceTutorial()) return;
+        if (state.step === INTERACTIVE_TUTORIAL_STEPS.length - 1) {
+          this.completeInteractiveTutorial();
+          return;
+        }
+        state.step += 1;
+        state.feedback = "";
+      }
+      this.renderInteractiveTutorial();
+    }
+
+    completeInteractiveTutorial() {
+      const state = this.interactiveTutorial;
+      if (state.step !== 6 || !this.canAdvanceTutorial()) return;
+      state.completed = true;
+      ui.tutorialStepCounter.textContent = "ALL 7 LESSONS COMPLETE";
+      ui.tutorialProgressBar.style.width = "100%";
+      ui.tutorialProgressBar.parentElement.setAttribute("aria-valuenow", "7");
+      ui.tutorialTitle.textContent = "Tutorial complete";
+      ui.interactiveTutorialInstruction.textContent = "You completed every practice action. You are ready to measure and sort real castings.";
+      ui.tutorialDemo.hidden = true;
+      ui.tutorialSuccess.hidden = false;
+      ui.tutorialPrevious.disabled = true;
+      ui.tutorialNext.disabled = false;
+      ui.tutorialNext.textContent = "CLOSE TUTORIAL";
+      ui.tutorialSkip.hidden = true;
+      this.sound.play("success");
+    }
+
+    renderInteractiveTutorial() {
+      const state = this.interactiveTutorial;
+      if (state.completed) return;
+      const lesson = INTERACTIVE_TUTORIAL_STEPS[state.step];
+      ui.tutorialStepCounter.textContent = `LESSON ${state.step + 1} / ${INTERACTIVE_TUTORIAL_STEPS.length}`;
+      ui.tutorialProgressBar.style.width = `${((state.step + 1) / INTERACTIVE_TUTORIAL_STEPS.length) * 100}%`;
+      ui.tutorialProgressBar.parentElement.setAttribute("aria-valuenow", String(state.step + 1));
+      ui.tutorialTitle.textContent = lesson.title;
+      ui.interactiveTutorialInstruction.textContent = lesson.instruction;
+      ui.tutorialDemo.dataset.step = String(state.step);
+      ui.tutorialDemo.hidden = false;
+      ui.tutorialSuccess.hidden = true;
+      ui.tutorialSortZones.hidden = state.step < 4;
+      ui.tutorialAcceptedZone.classList.toggle("is-correct", state.step === 5 && state.acceptCorrect);
+      ui.tutorialRejectedZone.classList.toggle("is-correct", state.step === 6 && state.rejectCorrect);
+      if (state.step === 5 && state.acceptCorrect) {
+        ui.tutorialDemo.dataset.outcome = "accepted";
+      } else if (state.step === 6 && state.rejectCorrect) {
+        ui.tutorialDemo.dataset.outcome = "rejected";
+      } else {
+        delete ui.tutorialDemo.dataset.outcome;
+      }
+      this.renderTutorialControls();
+      this.updateTutorialDemo();
+      ui.tutorialFeedback.textContent = state.feedback || this.defaultTutorialFeedback();
+      ui.tutorialPrevious.disabled = state.step === 0;
+      ui.tutorialNext.disabled = !this.canAdvanceTutorial();
+      ui.tutorialNext.textContent = state.step === 6 ? "FINISH TUTORIAL" : "NEXT →";
+      ui.tutorialSkip.hidden = false;
+      ui.tutorialSkip.disabled = false;
+    }
+
+    defaultTutorialFeedback() {
+      const prompts = [
+        "",
+        "Select both handles to continue.",
+        "Move each jaw at least once; drag the handles or use the controls.",
+        "Practice the read button to continue.",
+        "Choose the sample width's correct in/out-of-range result.",
+        "Choose ACCEPT for the in-range sample.",
+        "Choose REJECT for the out-of-range sample."
+      ];
+      return prompts[this.interactiveTutorial.step];
+    }
+
+    renderTutorialControls() {
+      const state = this.interactiveTutorial;
+      const controls = {
+        0: "",
+        1: '<span class="tutorial-control-hint">Click Node A and Node B; each moves one jaw independently.</span>',
+        2: `<label>NODE A · <output id="tutorialNodeAValue">${state.nodeA.toFixed(1)} mm</output><input class="tutorial-highlight" type="range" min="0" max="${state.nodeB - 6}" step="0.1" value="${state.nodeA}" data-node-range="A" aria-label="Move tutorial Node A"></label><label>NODE B · <output id="tutorialNodeBValue">${state.nodeB.toFixed(1)} mm</output><input class="tutorial-highlight" type="range" min="${state.nodeA + 6}" max="30" step="0.1" value="${state.nodeB}" data-node-range="B" aria-label="Move tutorial Node B"></label>`,
+        3: '<button class="tutorial-action tutorial-highlight" type="button" data-tutorial-action="read">LOCK READING</button>',
+        4: '<button class="tutorial-choice tutorial-highlight" type="button" data-tutorial-action="tolerance" data-width="20.3" data-answer="inside">20.3 mm · IN RANGE</button><button class="tutorial-choice" type="button" data-tutorial-action="tolerance" data-width="20.8" data-answer="outside">20.8 mm · OUT OF RANGE</button>',
+        5: '<button class="tutorial-choice tutorial-highlight" type="button" data-tutorial-action="sort" data-choice="accept">✓ ACCEPT 20.3 mm</button><button class="tutorial-choice" type="button" data-tutorial-action="sort" data-choice="reject">× REJECT</button>',
+        6: '<button class="tutorial-choice" type="button" data-tutorial-action="sort" data-choice="accept">✓ ACCEPT</button><button class="tutorial-choice tutorial-highlight" type="button" data-tutorial-action="sort" data-choice="reject">× REJECT 20.8 mm</button>'
+      };
+      ui.tutorialControls.innerHTML = controls[state.step];
+    }
+
+    updateTutorialDemo() {
+      const state = this.interactiveTutorial;
+      ui.tutorialNodeA.style.left = `${state.nodeA / 30 * 100}%`;
+      ui.tutorialNodeB.style.left = `${state.nodeB / 30 * 100}%`;
+      const selectedA = state.selectedNodes.A || (state.step === 2 && state.activeNode === "A");
+      const selectedB = state.selectedNodes.B || (state.step === 2 && state.activeNode === "B");
+      ui.tutorialNodeA.classList.toggle("is-selected", selectedA);
+      ui.tutorialNodeB.classList.toggle("is-selected", selectedB);
+      ui.tutorialNodeA.setAttribute("aria-pressed", String(selectedA));
+      ui.tutorialNodeB.setAttribute("aria-pressed", String(selectedB));
+
+      const liveWidth = Math.round((state.nodeB - state.nodeA) * 10) / 10;
+      if (state.step === 3 && state.readingTaken) {
+        ui.tutorialReadoutLabel.textContent = "LOCKED MEASUREMENT";
+        ui.tutorialReadout.textContent = `${state.reading.toFixed(1)} mm`;
+      } else if (state.step === 4) {
+        ui.tutorialReadoutLabel.textContent = "TARGET ± TOLERANCE";
+        ui.tutorialReadout.textContent = "19.5–20.5 mm";
+      } else if (state.step === 5 || state.step === 6) {
+        const sampleWidth = state.step === 5 ? 20.3 : 20.8;
+        ui.tutorialReadoutLabel.textContent = "SAMPLE PART WIDTH";
+        ui.tutorialReadout.textContent = `${sampleWidth.toFixed(1)} mm`;
+      } else {
+        ui.tutorialReadoutLabel.textContent = "LIVE CALIPER SPAN";
+        ui.tutorialReadout.textContent = `${liveWidth.toFixed(1)} mm`;
+      }
+
+      const nodeAInput = ui.tutorialControls.querySelector('[data-node-range="A"]');
+      const nodeBInput = ui.tutorialControls.querySelector('[data-node-range="B"]');
+      if (nodeAInput && nodeBInput) {
+        nodeAInput.max = String(state.nodeB - 6);
+        nodeAInput.value = String(state.nodeA);
+        nodeBInput.min = String(state.nodeA + 6);
+        nodeBInput.value = String(state.nodeB);
+        ui.tutorialControls.querySelector("#tutorialNodeAValue").textContent = `${state.nodeA.toFixed(1)} mm`;
+        ui.tutorialControls.querySelector("#tutorialNodeBValue").textContent = `${state.nodeB.toFixed(1)} mm`;
+      }
+    }
+
+    updateTutorialNavigation() {
+      ui.tutorialFeedback.textContent = this.interactiveTutorial.feedback || this.defaultTutorialFeedback();
+      ui.tutorialNext.disabled = !this.canAdvanceTutorial();
+    }
+
+    selectTutorialNode(node) {
+      const state = this.interactiveTutorial;
+      if (state.step === 1) {
+        state.selectedNodes[node] = true;
+        state.activeNode = node;
+        state.feedback = state.selectedNodes.A && state.selectedNodes.B
+          ? "Both nodes are independent; continue to adjust their positions."
+          : `Node ${node} selected. Select the other node too.`;
+      } else if (state.step === 2) {
+        state.activeNode = node;
+        state.feedback = `Node ${node} selected. Drag it or use the arrow keys to adjust it.`;
+      } else {
+        return;
+      }
+      this.updateTutorialDemo();
+      this.updateTutorialNavigation();
+    }
+
+    moveTutorialNode(node, value) {
+      const state = this.interactiveTutorial;
+      if (state.step !== 2) return;
+      const previousPosition = node === "A" ? state.nodeA : state.nodeB;
+      const nextPosition = Math.round(value * 10) / 10;
+      if (node === "A") {
+        state.nodeA = clamp(nextPosition, 0, state.nodeB - 6);
+      } else {
+        state.nodeB = clamp(nextPosition, state.nodeA + 6, 30);
+      }
+      state.activeNode = node;
+      if (Math.abs(state[node === "A" ? "nodeA" : "nodeB"] - previousPosition) > 0.001) {
+        const initialPosition = node === "A" ? 4 : 24;
+        if (Math.abs(state[node === "A" ? "nodeA" : "nodeB"] - initialPosition) > 0.05) {
+          state.movedNodes[node] = true;
+        }
+      }
+      if (state.movedNodes.A && state.movedNodes.B) {
+        state.feedback = "Both jaws moved independently. Your live span is shown above.";
+      }
+      this.updateTutorialDemo();
+      this.updateTutorialNavigation();
+    }
+
+    tutorialNodePosition(clientX) {
+      const bounds = ui.tutorialTrack.getBoundingClientRect();
+      return clamp((clientX - bounds.left) / bounds.width * 30, 0, 30);
+    }
+
+    handleTutorialControlInput(event) {
+      const input = event.target.closest("[data-node-range]");
+      if (!input || this.interactiveTutorial.step !== 2) return;
+      this.moveTutorialNode(input.dataset.nodeRange, Number(input.value));
+    }
+
+    handleTutorialControlClick(event) {
+      const button = event.target.closest("[data-tutorial-action]");
+      if (!button) return;
+      const state = this.interactiveTutorial;
+      const action = button.dataset.tutorialAction;
+      if (action === "read" && state.step === 3) {
+        state.reading = Math.round((state.nodeB - state.nodeA) * 10) / 10;
+        state.readingTaken = true;
+        state.feedback = `Reading locked at ${state.reading.toFixed(1)} mm. Compare it with the target width and tolerance.`;
+      } else if (action === "tolerance" && state.step === 4) {
+        const width = Number(button.dataset.width);
+        const insideTolerance = width >= 19.5 && width <= 20.5;
+        const selectedInside = button.dataset.answer === "inside";
+        if (insideTolerance === selectedInside) {
+          state.toleranceCorrect = true;
+          state.feedback = `${width.toFixed(1)} mm is correctly classified ${insideTolerance ? "inside" : "outside"} the tolerance band.`;
+        } else {
+          state.feedback = `Not quite. The allowed range is 19.5–20.5 mm; ${width.toFixed(1)} mm is ${insideTolerance ? "inside" : "outside"}.`;
+        }
+      } else if (action === "sort" && (state.step === 5 || state.step === 6)) {
+        const expected = state.step === 5 ? "accept" : "reject";
+        if (button.dataset.choice === expected) {
+          if (state.step === 5) state.acceptCorrect = true;
+          else state.rejectCorrect = true;
+          state.feedback = state.step === 5
+            ? "Correct. The in-range sample belongs in ACCEPTED PARTS."
+            : "Correct. The out-of-range sample belongs in REJECTED PARTS.";
+        } else {
+          state.feedback = state.step === 5
+            ? "This width is inside tolerance. Choose ACCEPT."
+            : "This width is outside tolerance. Choose REJECT.";
+        }
+      } else {
+        return;
+      }
+      this.renderInteractiveTutorial();
+    }
+
+    handleTutorialKeydown(event) {
+      const state = this.interactiveTutorial;
+      if (!state.isOpen || state.completed || event.target.matches("input, textarea, select")) return;
+      const key = event.key.toLowerCase();
+      if (state.step === 1 && (key === "a" || key === "b")) {
+        event.preventDefault();
+        this.selectTutorialNode(key.toUpperCase());
+      } else if (state.step === 2 && (key === "a" || key === "b")) {
+        event.preventDefault();
+        this.selectTutorialNode(key.toUpperCase());
+      } else if (state.step === 2 && (key === "arrowleft" || key === "arrowright")) {
+        event.preventDefault();
+        const amount = event.shiftKey ? 0.5 : 0.1;
+        this.moveTutorialNode(state.activeNode, (state.activeNode === "A" ? state.nodeA : state.nodeB) + (key === "arrowleft" ? -amount : amount));
+      }
     }
 
     openDialog(dialog) {

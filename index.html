@@ -117,13 +117,44 @@
             <div><span class="dialog-kicker">THE MASTER'S NOTES</span><h2 id="howToPlayTitle">HOW TO PLAY</h2></div>
             <button class="dialog-close" type="button" data-close-dialog aria-label="Close how to play">×</button>
           </div>
-          <div class="lesson-list">
-            <article><span>01</span><div><h3>POSITION BOTH NODES</h3><p>Drag Node A or B independently to meet the casting edges. Press <kbd>A</kbd> or <kbd>B</kbd> to select a node, then use the arrow keys or Shift + arrows to adjust it.</p></div></article>
-            <article><span>02</span><div><h3>TAKE A READING</h3><p>Press <kbd>SPACE</kbd> or MEASURE. The work order shows the acceptable width; your reading must also have accurate jaw contact.</p></div></article>
-            <article><span>03</span><div><h3>SORT THE METAL</h3><p>ACCEPT parts inside tolerance. REJECT anything outside it. Three mis-sorts or an expired shift ends the run.</p></div></article>
-            <article><span>04</span><div><h3>WATCH THE HEARTH</h3><p>Charcoal drafts nudge the selected node. Water fogs the scale; press <kbd>W</kbd> to wipe it. Press <kbd>R</kbd> to reset both nodes to the nominal width.</p></div></article>
+          <div class="interactive-tutorial">
+            <div class="tutorial-progress-heading">
+              <span id="tutorialStepCounter">LESSON 1 / 7</span>
+              <div class="tutorial-progress" role="progressbar" aria-label="Tutorial progress" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1"><i id="tutorialProgressBar"></i></div>
+            </div>
+            <h3 id="tutorialTitle">Meet the vernier caliper</h3>
+            <p class="tutorial-instruction" id="interactiveTutorialInstruction">A vernier caliper measures the exact width of a part. Its two movable nodes touch the part's opposite edges.</p>
+            <div class="tutorial-demo" id="tutorialDemo" data-step="0">
+              <div class="tutorial-track" id="tutorialTrack">
+                <div class="tutorial-part" id="tutorialPart" aria-hidden="true"></div>
+                <button class="demo-node demo-node-a" id="tutorialNodeA" type="button" data-demo-node="A" aria-label="Tutorial Node A">A</button>
+                <button class="demo-node demo-node-b" id="tutorialNodeB" type="button" data-demo-node="B" aria-label="Tutorial Node B">B</button>
+                <span class="demo-edge demo-edge-a" aria-hidden="true"></span>
+                <span class="demo-edge demo-edge-b" aria-hidden="true"></span>
+              </div>
+              <div class="tutorial-readout">
+                <span id="tutorialReadoutLabel">CALIPER SPAN</span>
+                <strong id="tutorialReadout">20.0 mm</strong>
+              </div>
+              <div class="demo-sort-zones" id="tutorialSortZones" hidden>
+                <span id="tutorialAcceptedZone">ACCEPT · IN RANGE</span>
+                <span id="tutorialRejectedZone">REJECT · OUT OF RANGE</span>
+              </div>
+              <div class="tutorial-controls" id="tutorialControls"></div>
+              <p class="tutorial-feedback" id="tutorialFeedback" aria-live="polite"></p>
+            </div>
+            <div class="tutorial-success" id="tutorialSuccess" hidden>
+              <span aria-hidden="true">✓</span>
+              <strong>TRAINING COMPLETE</strong>
+              <p>You selected and adjusted both nodes, took a reading, applied tolerance, and sorted both sample parts correctly.</p>
+            </div>
+            <div class="tutorial-navigation">
+              <button class="tutorial-nav-button" id="tutorialPrevious" type="button">← PREVIOUS</button>
+              <button class="tutorial-nav-button tutorial-replay" id="tutorialReplay" type="button">↻ REPLAY</button>
+              <button class="tutorial-nav-button tutorial-skip" id="tutorialSkip" type="button">SKIP TUTORIAL</button>
+              <button class="tutorial-nav-button tutorial-next" id="tutorialNext" type="button">NEXT →</button>
+            </div>
           </div>
-          <div class="dialog-bottom-row"><span>SELECT A <kbd>A</kbd></span><span>SELECT B <kbd>B</kbd></span><span>ACCEPT <kbd>ENTER</kbd></span><span>REJECT <kbd>D</kbd></span><span>RESET NODES <kbd>R</kbd></span></div>
         </dialog>
 
         <dialog class="menu-dialog settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
