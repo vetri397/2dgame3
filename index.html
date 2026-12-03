@@ -9,6 +9,147 @@
   </head>
   <body>
     <main class="game-shell">
+      <section class="main-menu-screen" id="mainMenu" aria-label="Main menu">
+        <div class="menu-workshop" aria-hidden="true">
+          <div class="menu-brickwork"></div>
+          <div class="menu-beam"></div>
+          <div class="menu-chimney"><i></i><i></i><i></i></div>
+          <div class="menu-smoke"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="menu-forge">
+            <div class="forge-crown"></div>
+            <div class="forge-frame">
+              <div class="forge-mouth">
+                <i class="flame flame-back"></i>
+                <i class="flame flame-middle"></i>
+                <i class="flame flame-core"></i>
+                <div class="forge-coals"><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+              <div class="forge-nameplate">CINDER · HEARTH <span>EST. 1894</span></div>
+              <div class="forge-ash-drawer"><i></i><i></i><i></i></div>
+            </div>
+            <div class="forge-ledge"></div>
+          </div>
+          <div class="menu-control-panel">
+            <span class="panel-display"><i>HEARTH CONTROL</i><b>FLOW 64%</b></span>
+            <span class="panel-lights"><i></i><i></i><i></i></span>
+            <span class="panel-dial"></span>
+          </div>
+          <div class="menu-tool-rack">
+            <i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="menu-bellows">
+            <i class="bellows-top"></i>
+            <i class="bellows-body"><b></b><b></b><b></b><b></b></i>
+            <i class="bellows-base"></i>
+            <i class="bellows-handle"></i>
+            <i class="bellows-nozzle"></i>
+          </div>
+          <div class="menu-anvil">
+            <i class="anvil-horn"></i><i class="anvil-face"></i><i class="anvil-waist"></i><i class="anvil-foot"></i>
+            <span></span>
+          </div>
+          <div class="menu-water-channel"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="menu-sparks">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="menu-vignette"></div>
+        </div>
+
+        <header class="menu-header">
+          <a class="brand menu-brand" href="#" aria-label="Cinder-Hearth Caliper main menu">
+            <span class="brand-mark" aria-hidden="true">CH</span>
+            <span>
+              <span class="brand-name">CINDER-HEARTH</span>
+              <span class="brand-subtitle">CALIPER WORKS · SHIFT 07</span>
+            </span>
+          </a>
+          <span class="menu-online"><i></i> FOUNDRY ONLINE <b>·</b> BAY 03</span>
+        </header>
+
+        <div class="menu-content">
+          <span class="menu-eyebrow"><i></i> A PRECISION FORGE PUZZLE</span>
+          <h1 class="menu-title">CINDER-<br><em>HEARTH</em><span>CALIPER</span></h1>
+          <p class="menu-description">The fire is hungry. The tolerances are unforgiving.<br>Measure true. Let nothing flawed leave the forge.</p>
+          <div class="menu-actions">
+            <button class="menu-button menu-play" id="playGameButton" type="button">
+              <span class="play-icon" aria-hidden="true">▶</span>
+              <span><strong>PLAY GAME</strong><small>BEGIN A NEW SHIFT</small></span>
+              <b aria-hidden="true">→</b>
+            </button>
+            <button class="menu-button menu-select" id="levelSelectButton" type="button">
+              <span class="menu-button-icon" aria-hidden="true">▤</span>
+              <span><strong>LEVEL SELECTION</strong><small>CHOOSE YOUR WORKSHOP</small></span>
+              <b aria-hidden="true">→</b>
+            </button>
+          </div>
+          <div class="menu-secondary-actions">
+            <button class="menu-utility" id="howToPlayButton" type="button"><span aria-hidden="true">⌖</span> HOW TO PLAY</button>
+            <button class="menu-utility" id="settingsButton" type="button"><span aria-hidden="true">⚙</span> SETTINGS</button>
+          </div>
+          <button class="menu-sound-toggle" id="menuSoundButton" type="button" aria-pressed="true">
+            <span class="sound-icon" aria-hidden="true">♫</span>
+            <span>SOUND <b id="menuSoundLabel">ON</b></span>
+            <span class="sound-switch" aria-hidden="true"><i></i></span>
+          </button>
+        </div>
+
+        <div class="menu-location"><span>THE IRON DISTRICT</span><i></i><span>FOUNDRY No. 07</span></div>
+        <div class="menu-version">CINDER-HEARTH CALIPER <b>·</b> BUILD 01.05 <b>·</b> MADE FOR THE STEADY-HANDED</div>
+
+        <dialog class="menu-dialog level-dialog" id="levelDialog" aria-labelledby="levelDialogTitle">
+          <div class="dialog-heading">
+            <div><span class="dialog-kicker">PICK YOUR POST</span><h2 id="levelDialogTitle">CHOOSE A WORKSHOP</h2></div>
+            <button class="dialog-close" type="button" data-close-dialog aria-label="Close level selection">×</button>
+          </div>
+          <p class="dialog-intro">Every room has a different rhythm. Select a shift to start there.</p>
+          <div class="level-card-list">
+            <button class="level-card" type="button" data-level="0"><span class="level-card-number">01</span><span><strong>OLD CINDERHALL</strong><small>±0.50 mm <i>·</i> 6 castings <i>·</i> Forgiving</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="1"><span class="level-card-number">02</span><span><strong>QUENCHWORKS</strong><small>±0.40 mm <i>·</i> 7 castings <i>·</i> Steady</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="2"><span class="level-card-number">03</span><span><strong>HAMMER GALLERY</strong><small>±0.35 mm <i>·</i> 8 castings <i>·</i> Demanding</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="3"><span class="level-card-number">04</span><span><strong>DROWNED FOUNDRY</strong><small>±0.30 mm <i>·</i> 9 castings <i>·</i> Severe</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="4"><span class="level-card-number">05</span><span><strong>THE DEEP HEARTH</strong><small>±0.25 mm <i>·</i> 10 castings <i>·</i> Masterwork</small></span><b>→</b></button>
+          </div>
+          <p class="dialog-footnote">All five shifts remain available. Your run continues through later workshops.</p>
+        </dialog>
+
+        <dialog class="menu-dialog info-dialog" id="howToPlayDialog" aria-labelledby="howToPlayTitle">
+          <div class="dialog-heading">
+            <div><span class="dialog-kicker">THE MASTER'S NOTES</span><h2 id="howToPlayTitle">HOW TO PLAY</h2></div>
+            <button class="dialog-close" type="button" data-close-dialog aria-label="Close how to play">×</button>
+          </div>
+          <div class="lesson-list">
+            <article><span>01</span><div><h3>SET THE JAWS</h3><p>Drag the moving jaw until both caliper faces meet the casting. Use the arrow keys for fine adjustment or Shift + arrows for a larger step.</p></div></article>
+            <article><span>02</span><div><h3>TAKE A READING</h3><p>Press <kbd>SPACE</kbd> or MEASURE. The work order shows the acceptable width; your reading must also have accurate jaw contact.</p></div></article>
+            <article><span>03</span><div><h3>SORT THE METAL</h3><p>ACCEPT parts inside tolerance. REJECT anything outside it. Three mis-sorts or an expired shift ends the run.</p></div></article>
+            <article><span>04</span><div><h3>WATCH THE HEARTH</h3><p>Charcoal drafts nudge the jaw. Water fogs the scale; press <kbd>W</kbd> to wipe it. You can also adjust the jaws with the on-screen controls.</p></div></article>
+          </div>
+          <div class="dialog-bottom-row"><span>ACCEPT <kbd>A</kbd></span><span>REJECT <kbd>D</kbd></span><span>RESTART <kbd>R</kbd></span></div>
+        </dialog>
+
+        <dialog class="menu-dialog settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+          <div class="dialog-heading">
+            <div><span class="dialog-kicker">TUNE THE WORKSHOP</span><h2 id="settingsTitle">SETTINGS</h2></div>
+            <button class="dialog-close" type="button" data-close-dialog aria-label="Close settings">×</button>
+          </div>
+          <label class="setting-row" for="volumeSetting">
+            <span><strong>SOUND VOLUME</strong><small>Forge tones and sorting cues</small></span>
+            <input id="volumeSetting" type="range" min="0" max="100" value="45">
+            <b class="setting-value" id="volumeValue">45%</b>
+          </label>
+          <label class="setting-row" for="motionSetting">
+            <span><strong>AMBIENT MOTION</strong><small>Flames, sparks, smoke and machinery</small></span>
+            <input class="setting-checkbox" id="motionSetting" type="checkbox" checked>
+            <span class="setting-switch" aria-hidden="true"><i></i></span>
+          </label>
+          <label class="setting-row" for="contrastSetting">
+            <span><strong>HIGH CONTRAST</strong><small>Stronger edges on workbench panels</small></span>
+            <input class="setting-checkbox" id="contrastSetting" type="checkbox">
+            <span class="setting-switch" aria-hidden="true"><i></i></span>
+          </label>
+          <button class="settings-reset" id="resetSettingsButton" type="button">RESTORE DEFAULTS</button>
+        </dialog>
+      </section>
+
       <header class="topbar">
         <a class="brand" href="#" aria-label="Cinder-Hearth Caliper home">
           <span class="brand-mark" aria-hidden="true">CH</span>
@@ -19,6 +160,8 @@
         </a>
         <div class="topbar-right">
           <span class="shift-indicator"><i aria-hidden="true"></i> FOUNDRY ONLINE</span>
+          <button class="icon-button" id="homeButton" type="button" title="Return to main menu" aria-label="Return to main menu">⌂</button>
+          <button class="icon-button sound-game-button" id="gameSoundButton" type="button" title="Sound on" aria-label="Turn sound off" aria-pressed="true">♫</button>
           <button class="icon-button" id="restartButton" type="button" title="Restart run (R)" aria-label="Restart run">↻</button>
         </div>
       </header>
@@ -50,7 +193,7 @@
       <section class="work-area" aria-label="Caliper workbench">
         <div class="canvas-wrap">
           <canvas id="gameCanvas" width="960" height="520" aria-label="Foundry workbench. Drag the caliper's moving jaw to measure each part."></canvas>
-          <div class="game-overlay" id="gameOverlay">
+          <div class="game-overlay hidden" id="gameOverlay" aria-hidden="true">
             <div class="overlay-panel">
               <span class="overlay-kicker" id="overlayKicker">PRECISION FOUNDRY · EST. 1894</span>
               <h1 id="overlayTitle">CINDER-HEARTH<br><em>CALIPER</em></h1>

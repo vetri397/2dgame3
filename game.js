@@ -118,13 +118,78 @@
     hazardIcon: $("#hazardIcon"),
     hazardTitle: $("#hazardTitle"),
     hazardMessage: $("#hazardMessage"),
-    hazardCountdown: $("#hazardCountdown")
+    hazardCountdown: $("#hazardCountdown"),
+    mainMenu: $("#mainMenu"),
+    playButton: $("#playGameButton"),
+    levelSelectButton: $("#levelSelectButton"),
+    howToPlayButton: $("#howToPlayButton"),
+    settingsButton: $("#settingsButton"),
+    menuSoundButton: $("#menuSoundButton"),
+    gameSoundButton: $("#gameSoundButton"),
+    levelDialog: $("#levelDialog"),
+    howToPlayDialog: $("#howToPlayDialog"),
+    settingsDialog: $("#settingsDialog"),
+    volume: $("#volumeSetting"),
+    volumeValue: $("#volumeValue"),
+    motion: $("#motionSetting"),
+    contrast: $("#contrastSetting")
   };
 
   const formatMm = (value) => Number(value).toFixed(1);
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const randomBetween = (min, max) => min + Math.random() * (max - min);
   const roundedTenth = (value) => Math.round(value * 10) / 10;
+
+  class SoundEngine {
+    constructor() {
+      this.enabled = true;
+      this.volume = 0.45;
+      this.context = null;
+    }
+
+    setVolume(value) {
+      this.volume = clamp(value, 0, 1);
+    }
+
+    play(kind = "click") {
+      if (!this.enabled || this.volume === 0) return;
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      if (!this.context) this.context = new AudioContext();
+
+      const sounds = {
+        click: [560, 0.045, "triangle"],
+        menu: [740, 0.12, "sine"],
+        start: [440, 0.2, "triangle"],
+        measure: [880, 0.09, "sine"],
+        success: [990, 0.18, "sine"],
+        mistake: [175, 0.2, "triangle"]
+      };
+      const [frequency, duration, waveform] = sounds[kind] || sounds.click;
+      const playTone = () => {
+        const now = this.context.currentTime;
+        const oscillator = this.context.createOscillator();
+        const gain = this.context.createGain();
+        oscillator.type = waveform;
+        oscillator.frequency.setValueAtTime(frequency, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, this.volume * 0.07), now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        oscillator.connect(gain);
+        gain.connect(this.context.destination);
+        oscillator.start(now);
+        oscillator.stop(now + duration + 0.01);
+      };
+
+      if (this.context.state === "suspended") {
+        this.context.resume().then(playTone).catch((error) => {
+          console.error("Could not resume forge audio.", error);
+        });
+      } else {
+        playTone();
+      }
+    }
+  }
 
   class PartFactory {
     static create(level) {
@@ -175,7 +240,7 @@
       this.caliper = new Caliper();
       this.levelIndex = 0;
       this.level = LEVELS[0];
-      this.status = "ready";
+      this.status = "menu";
       this.score = 0;
       this.goodParts = 0;
       this.mistakes = 0;
@@ -191,11 +256,18 @@
       this.lastFrame = 0;
       this.draggingJaw = false;
       this.flash = null;
+      this.sound = new SoundEngine();
+      this.ambientMotion = true;
+      this.highContrast = false;
       this.particles = [];
       this.smoke = [];
       this.seedAtmosphere();
       this.resizeCanvas();
+      ui.overlay.classList.add("hidden");
+      ui.overlay.setAttribute("aria-hidden", "true");
+      document.body.classList.add("menu-open");
       this.bindEvents();
+      this.syncSoundButtons();
       this.refreshUI();
       requestAnimationFrame((time) => this.frame(time));
     }
@@ -243,10 +315,64 @@
       window.addEventListener("resize", () => this.resizeCanvas());
       $("#overlayButton").addEventListener("click", () => this.handleOverlay());
       $("#restartButton").addEventListener("click", () => this.restart());
+      $("#homeButton").addEventListener("click", () => this.openMainMenu());
+      $(".menu-brand").addEventListener("click", (event) => {
+        event.preventDefault();
+        this.openMainMenu();
+      });
       $("#measureButton").addEventListener("click", () => this.measure());
       $("#acceptButton").addEventListener("click", () => this.sort(true));
       $("#rejectButton").addEventListener("click", () => this.sort(false));
       $("#wipeButton").addEventListener("click", () => this.wipeGlass());
+      ui.playButton.addEventListener("click", () => {
+        this.sound.play("start");
+        this.beginRun(0);
+      });
+      ui.levelSelectButton.addEventListener("click", () => {
+        this.sound.play("menu");
+        this.openDialog(ui.levelDialog);
+      });
+      ui.howToPlayButton.addEventListener("click", () => {
+        this.sound.play("menu");
+        this.openDialog(ui.howToPlayDialog);
+      });
+      ui.settingsButton.addEventListener("click", () => {
+        this.sound.play("menu");
+        this.openDialog(ui.settingsDialog);
+      });
+      ui.menuSoundButton.addEventListener("click", () => this.toggleSound());
+      ui.gameSoundButton.addEventListener("click", () => this.toggleSound());
+      document.querySelectorAll("[data-level]").forEach((button) => {
+        button.addEventListener("click", () => {
+          this.sound.play("start");
+          this.beginRun(Number(button.dataset.level));
+        });
+      });
+      document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const dialog = button.closest("dialog");
+          if (dialog && dialog.open) dialog.close();
+          this.sound.play("click");
+        });
+      });
+      [ui.levelDialog, ui.howToPlayDialog, ui.settingsDialog].forEach((dialog) => {
+        dialog.addEventListener("click", (event) => {
+          if (event.target === dialog) dialog.close();
+        });
+      });
+      $("#volumeSetting").addEventListener("input", (event) => {
+        this.sound.setVolume(Number(event.target.value) / 100);
+        ui.volumeValue.textContent = `${event.target.value}%`;
+      });
+      $("#motionSetting").addEventListener("change", (event) => {
+        this.ambientMotion = event.target.checked;
+        document.body.classList.toggle("ambient-off", !this.ambientMotion);
+      });
+      $("#contrastSetting").addEventListener("change", (event) => {
+        this.highContrast = event.target.checked;
+        document.body.classList.toggle("high-contrast", this.highContrast);
+      });
+      $("#resetSettingsButton").addEventListener("click", () => this.resetSettings());
 
       document.querySelectorAll("[data-adjust]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -276,6 +402,7 @@
       canvas.addEventListener("pointercancel", () => { this.draggingJaw = false; });
 
       window.addEventListener("keydown", (event) => {
+        if (this.status === "menu") return;
         const target = event.target;
         if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
         const key = event.key.toLowerCase();
@@ -289,6 +416,71 @@
         if (key === "arrowright") this.caliper.adjust(event.shiftKey ? 0.5 : 0.1);
         this.refreshUI();
       });
+    }
+
+    openDialog(dialog) {
+      if (!dialog.open) dialog.showModal();
+    }
+
+    beginRun(levelIndex) {
+      [ui.levelDialog, ui.howToPlayDialog, ui.settingsDialog].forEach((dialog) => {
+        if (dialog.open) dialog.close();
+      });
+      this.score = 0;
+      this.combo = 0;
+      this.mistakes = 0;
+      this.goodParts = 0;
+      this.startLevel(levelIndex);
+      ui.mainMenu.classList.add("hidden");
+      ui.mainMenu.setAttribute("aria-hidden", "true");
+      document.body.classList.remove("menu-open");
+      ui.measure.focus();
+    }
+
+    openMainMenu() {
+      [ui.levelDialog, ui.howToPlayDialog, ui.settingsDialog].forEach((dialog) => {
+        if (dialog.open) dialog.close();
+      });
+      this.status = "menu";
+      ui.overlay.classList.add("hidden");
+      ui.overlay.setAttribute("aria-hidden", "true");
+      ui.mainMenu.classList.remove("hidden");
+      ui.mainMenu.setAttribute("aria-hidden", "false");
+      document.body.classList.add("menu-open");
+      ui.playButton.focus();
+      this.sound.play("menu");
+    }
+
+    toggleSound() {
+      this.sound.enabled = !this.sound.enabled;
+      this.syncSoundButtons();
+      if (this.sound.enabled) this.sound.play("menu");
+    }
+
+    syncSoundButtons() {
+      const state = this.sound.enabled;
+      ui.menuSoundButton.setAttribute("aria-pressed", String(state));
+      ui.gameSoundButton.setAttribute("aria-pressed", String(state));
+      ui.menuSoundButton.title = state ? "Turn sound off" : "Turn sound on";
+      ui.menuSoundButton.setAttribute("aria-label", state ? "Turn sound off" : "Turn sound on");
+      ui.gameSoundButton.title = state ? "Sound on" : "Sound off";
+      ui.gameSoundButton.setAttribute("aria-label", state ? "Turn sound off" : "Turn sound on");
+      $("#menuSoundLabel").textContent = state ? "ON" : "OFF";
+      ui.gameSoundButton.textContent = state ? "♫" : "♪";
+    }
+
+    resetSettings() {
+      this.ambientMotion = true;
+      this.highContrast = false;
+      this.sound.setVolume(0.45);
+      this.sound.enabled = true;
+      ui.volume.value = "45";
+      ui.volumeValue.textContent = "45%";
+      ui.motion.checked = true;
+      ui.contrast.checked = false;
+      document.body.classList.remove("ambient-off", "high-contrast");
+      this.syncSoundButtons();
+      this.sound.play("click");
     }
 
     canvasPoint(event) {
@@ -321,6 +513,10 @@
       this.status = "playing";
       this.resetLevel();
       ui.overlay.classList.add("hidden");
+      ui.overlay.setAttribute("aria-hidden", "true");
+      ui.mainMenu.classList.add("hidden");
+      ui.mainMenu.setAttribute("aria-hidden", "true");
+      document.body.classList.remove("menu-open");
       this.refreshUI();
     }
 
@@ -348,16 +544,19 @@
       this.resetLevel();
       this.status = "playing";
       ui.overlay.classList.add("hidden");
+      ui.overlay.setAttribute("aria-hidden", "true");
       this.refreshUI();
     }
 
     measure() {
       if (this.status !== "playing" || this.caliper.measured) return;
       if (this.elapsed < this.fogUntil) {
+        this.sound.play("click");
         this.flash = { text: "WIPE THE GLASS FIRST", color: "#91c5c6", until: this.elapsed + 1.4 };
         return;
       }
       this.caliper.measure();
+      this.sound.play("measure");
       const accurate = Math.abs(this.caliper.reading - this.part.width) <= this.level.accuracy;
       const insideSpec = Math.abs(this.caliper.reading - this.level.nominal) <= this.level.tolerance;
       this.caliper.lastAccurate = accurate;
@@ -370,6 +569,7 @@
       const correctDecision = accept === this.part.withinSpec;
       const accurateMeasurement = this.caliper.lastAccurate;
       if (correctDecision && accurateMeasurement) {
+        this.sound.play("success");
         this.combo += 1;
         const points = 100 + Math.min(this.combo - 1, 10) * 15;
         this.score += points;
@@ -382,6 +582,7 @@
           this.nextPart();
         }
       } else {
+        this.sound.play("mistake");
         this.mistakes += 1;
         this.combo = 0;
         this.flash = {
@@ -451,12 +652,13 @@
         }
         this.refreshUI();
       }
-      this.draw(timestamp / 1000);
+      if (this.status !== "menu") this.draw(this.ambientMotion ? timestamp / 1000 : 0);
       requestAnimationFrame((time) => this.frame(time));
     }
 
     showOverlay() {
       ui.overlay.classList.remove("hidden");
+      ui.overlay.setAttribute("aria-hidden", "false");
       if (this.status === "levelClear") {
         const finalLevel = this.levelIndex === LEVELS.length - 1;
         if (finalLevel) {
