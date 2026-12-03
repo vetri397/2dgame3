@@ -16,6 +16,16 @@
     accepted: { x: 24, y: 402, width: 164, height: 48, label: "ACCEPTED PARTS", color: "#939589" },
     rejected: { x: 772, y: 402, width: 164, height: 48, label: "REJECTED PARTS", color: "#939589" }
   };
+  const SORTING_ZONE_IDS = ["accepted", "rejected"];
+  const CALIPER_NODES = ["a", "b"];
+  const PART_CONVEYOR = { x: 192, y: 420, width: 576, height: 34 };
+  const PART_PALETTES = {
+    rod: ["#666c68", "#c3c4b8", "#68706c", "#93968b", "#4b514f"],
+    plate: ["#737871", "#abb0a8", "#5e6561", "#858984", "#464d4b"],
+    bar: ["#644d3f", "#c38b5e", "#6a5a4c", "#9d7657", "#443e38"],
+    strip: ["#53696a", "#b3c2b9", "#5d7777", "#9eafa7", "#3f5557"],
+    irregular: ["#675f53", "#c0aa82", "#68675d", "#a18a69", "#49483f"]
+  };
   const LEVELS = [
     { tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
     { tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
@@ -336,10 +346,13 @@
       this.acceptedParts = 0;
       this.rejectedParts = 0;
       this.sorting = null;
+      this.partArrival = null;
+      this.impactEffects = [];
       this.partDelivered = false;
       this.zonePulse = null;
       this.part = PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth);
+      this.jawVisual = { a: this.caliper.nodeA, b: this.caliper.nodeB };
       this.elapsed = 0;
       this.remaining = this.level.seconds;
       this.waterLevel = this.level.waterBase;
@@ -666,6 +679,8 @@
       this.acceptedParts = 0;
       this.rejectedParts = 0;
       this.sorting = null;
+      this.partArrival = null;
+      this.impactEffects = [];
       this.partDelivered = false;
       this.zonePulse = null;
       this.waterLevel = this.level.waterBase;
@@ -676,6 +691,7 @@
       this.draftNudgeAt = 0;
       this.part = PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth);
+      this.beginPartEntry();
       this.flash = null;
     }
 
@@ -692,7 +708,7 @@
     }
 
     measure() {
-      if (this.status !== "playing" || this.caliper.measured) return;
+      if (this.status !== "playing" || this.caliper.measured || this.partArrival) return;
       if (this.elapsed < this.fogUntil) {
         this.sound.play("click");
         this.flash = { text: "WIPE THE GLASS FIRST", color: "#91c5c6", until: this.elapsed + 1.4 };
@@ -734,7 +750,7 @@
     }
 
     sort(accept) {
-      if (this.status !== "playing" || !this.caliper.measured || this.sorting) return;
+      if (this.status !== "playing" || !this.caliper.measured || this.sorting || this.partArrival) return;
       const measuredWithinTolerance = this.isWithinTolerance(this.caliper.reading);
       const correctDecision = this.caliper.lastAccurate
         && measuredWithinTolerance === this.part.withinSpec
@@ -822,6 +838,91 @@
         && bounds.top + bounds.height > zone.y;
     }
 
+    beginPartEntry() {
+      const width = this.part.exactWidth * PIXELS_PER_MM;
+      const shape = this.getPartShape(this.part);
+      const targetCenterX = ANCHOR_X + PART_START_MM * PIXELS_PER_MM + width / 2;
+      const targetCenterY = 299 + shape.top + shape.height / 2;
+      const scale = 0.42;
+      const startCenterX = PART_CONVEYOR.x + width * scale / 2 + 10;
+      const startCenterY = PART_CONVEYOR.y + PART_CONVEYOR.height / 2;
+      this.partArrival = {
+        part: this.part,
+        progress: 0,
+        startCenterX,
+        startCenterY,
+        targetCenterX,
+        targetCenterY,
+        centerX: startCenterX,
+        centerY: startCenterY,
+        startScale: scale,
+        scale,
+        opacity: 0.45
+      };
+    }
+
+    updateMechanicalAnimations(dt) {
+      const jawBlend = 1 - Math.exp(-dt * 22);
+      for (const node of CALIPER_NODES) {
+        const target = node === "a" ? this.caliper.nodeA : this.caliper.nodeB;
+        const difference = target - this.jawVisual[node];
+        this.jawVisual[node] = Math.abs(difference) < 0.005
+          ? target
+          : this.jawVisual[node] + difference * jawBlend;
+      }
+
+      if (this.partArrival) {
+        const arrival = this.partArrival;
+        arrival.progress = clamp(arrival.progress + dt / 0.72, 0, 1);
+        const eased = 1 - (1 - arrival.progress) ** 3;
+        arrival.centerX = arrival.startCenterX + (arrival.targetCenterX - arrival.startCenterX) * eased;
+        arrival.centerY = arrival.startCenterY + (arrival.targetCenterY - arrival.startCenterY) * eased;
+        arrival.scale = arrival.startScale + (1 - arrival.startScale) * eased;
+        arrival.opacity = 0.45 + eased * 0.55;
+        if (arrival.progress >= 1) this.partArrival = null;
+      }
+
+      if (!this.ambientMotion) {
+        this.impactEffects.length = 0;
+        return;
+      }
+      if (!this.impactEffects.length) return;
+      for (const effect of this.impactEffects) {
+        effect.age += dt;
+        for (const spark of effect.sparks) {
+          spark.x += spark.vx * dt;
+          spark.y += spark.vy * dt;
+          spark.vy += 125 * dt;
+        }
+      }
+      this.impactEffects = this.impactEffects.filter((effect) => effect.age < effect.duration);
+    }
+
+    createMetalImpact(zone, correct) {
+      const centerX = zone.x + zone.width / 2;
+      const centerY = zone.y + zone.height / 2;
+      const sparks = [];
+      for (let index = 0; index < 9; index += 1) {
+        const angle = Math.PI + index / 8 * Math.PI;
+        const speed = randomBetween(48, 96);
+        sparks.push({
+          x: centerX,
+          y: centerY - 5,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: randomBetween(1.2, 2.4)
+        });
+      }
+      this.impactEffects.push({
+        x: centerX,
+        y: centerY,
+        age: 0,
+        duration: 0.48,
+        color: correct ? "#b8ca8a" : "#df876d",
+        sparks
+      });
+    }
+
     updateSorting(dt) {
       if (!this.sorting) return;
       const sorting = this.sorting;
@@ -848,6 +949,7 @@
       const sorting = this.sorting;
       if (!sorting) return;
       this.sorting = null;
+      this.createMetalImpact(SORTING_ZONES[sorting.zoneId], sorting.correctDecision);
       this.partDelivered = true;
       this.zonePulse = {
         zoneId: sorting.zoneId,
@@ -901,6 +1003,7 @@
       this.part = PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth);
       this.partDelivered = false;
+      this.beginPartEntry();
     }
 
     wipeGlass() {
@@ -962,7 +1065,10 @@
         }
         this.refreshUI();
       }
-      if (this.status !== "menu") this.draw(this.ambientMotion ? timestamp / 1000 : 0);
+      if (this.status !== "menu") {
+        this.updateMechanicalAnimations(dt);
+        this.draw(this.ambientMotion ? timestamp / 1000 : 0);
+      }
       requestAnimationFrame((time) => this.frame(time));
     }
 
@@ -1105,7 +1211,7 @@
           : waterLevel >= 70
             ? "CHANNELS HIGH"
             : "CHANNELS STEADY";
-      ui.measure.disabled = this.status !== "playing" || this.caliper.measured;
+      ui.measure.disabled = this.status !== "playing" || this.caliper.measured || Boolean(this.partArrival);
       ui.accept.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.reject.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.wipe.disabled = this.status !== "playing" || this.elapsed >= this.fogUntil;
@@ -1175,7 +1281,8 @@
       this.drawAtmosphere(time);
       this.drawSceneLabels();
       this.drawPart(time);
-      this.drawCaliper();
+      this.drawMetalImpacts();
+      this.drawCaliper(time);
       this.drawStatus(time);
       if (this.elapsed < this.fogUntil && this.status === "playing") this.drawWaterFog(time);
     }
@@ -1221,6 +1328,7 @@
     drawWorkshop(time) {
       const layout = this.getWorkshopLayout();
       this.drawPlatform(layout);
+      this.drawConveyor(time);
       this.drawWaterChannels(layout, time);
       this.drawOverheadPipes(layout);
       this.drawFurnace(time);
@@ -1299,6 +1407,50 @@
       ctx.fillRect(0, top + 34, WIDTH, 2);
       ctx.fillStyle = "rgba(187, 112, 62, .08)";
       ctx.fillRect(0, top + 3, WIDTH, 3);
+    }
+
+    drawConveyor(time) {
+      const { x, y, width, height } = PART_CONVEYOR;
+      ctx.fillStyle = "rgba(0, 0, 0, .45)";
+      ctx.fillRect(x - 4, y + height - 2, width + 8, 8);
+      ctx.fillStyle = "#252a28";
+      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = "#69716b";
+      ctx.fillRect(x, y, width, 3);
+      ctx.fillStyle = "#171b19";
+      ctx.fillRect(x + 2, y + 5, width - 4, 17);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 3, y + 6, width - 6, 15);
+      ctx.clip();
+      const spacing = 32;
+      const offset = (time * 54) % spacing;
+      ctx.fillStyle = "#77796f";
+      for (let markX = x - spacing + offset; markX < x + width; markX += spacing) {
+        ctx.fillRect(markX, y + 8, 15, 2);
+        ctx.fillRect(markX + 5, y + 14, 15, 2);
+      }
+      ctx.restore();
+      ctx.fillStyle = "#4a504b";
+      ctx.fillRect(x, y + 23, width, 4);
+      for (const rollerX of [x + 9, x + width - 9]) {
+        ctx.fillStyle = "#929387";
+        ctx.beginPath();
+        ctx.arc(rollerX, y + height / 2, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#3e4541";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(rollerX, y + height / 2, 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let spoke = 0; spoke < 4; spoke += 1) {
+          const angle = time * 2.4 + spoke * Math.PI / 2;
+          ctx.beginPath();
+          ctx.moveTo(rollerX, y + height / 2);
+          ctx.lineTo(rollerX + Math.cos(angle) * 4, y + height / 2 + Math.sin(angle) * 4);
+          ctx.stroke();
+        }
+      }
     }
 
     drawWaterChannels(layout, time) {
@@ -1539,11 +1691,15 @@
       ctx.fillRect(x + 8 * s, y, 101 * s, 4 * s);
       ctx.strokeStyle = "#b18a58";
       ctx.lineWidth = 3 * s;
+      ctx.save();
+      ctx.translate(x + 12 * s, y + 3 * s);
+      ctx.rotate(Math.sin(time * 2.6) * 0.58);
       ctx.beginPath();
-      ctx.moveTo(x + 13 * s, y + 2 * s);
-      ctx.lineTo(x - 10 * s, y - 6 * s + breath);
-      ctx.lineTo(x - 21 * s, y - 6 * s + breath);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-23 * s, -8 * s);
+      ctx.lineTo(-32 * s, -8 * s);
       ctx.stroke();
+      ctx.restore();
       ctx.fillStyle = "#9b7a50";
       ctx.beginPath();
       ctx.arc(x + 12 * s, y + 3 * s, 5 * s, 0, Math.PI * 2);
@@ -1846,7 +2002,7 @@
     }
 
     drawSortingZones() {
-      for (const zoneId of ["accepted", "rejected"]) {
+      for (const zoneId of SORTING_ZONE_IDS) {
         const zone = SORTING_ZONES[zoneId];
         const sortingHere = this.sorting && this.sorting.zoneId === zoneId;
         const pulseHere = this.zonePulse && this.zonePulse.zoneId === zoneId && this.elapsed < this.zonePulse.until;
@@ -1899,9 +2055,39 @@
       }
     }
 
+    drawMetalImpacts() {
+      if (!this.impactEffects.length || !this.ambientMotion) return;
+      ctx.save();
+      for (const effect of this.impactEffects) {
+        const progress = effect.age / effect.duration;
+        const alpha = 1 - progress;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = effect.color;
+        ctx.lineWidth = 2 - progress;
+        ctx.beginPath();
+        ctx.arc(effect.x, effect.y, 3 + progress * 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#ffd08a";
+        ctx.lineWidth = 1.4;
+        ctx.fillStyle = "#ffd08a";
+        for (const spark of effect.sparks) {
+          ctx.beginPath();
+          ctx.moveTo(spark.x - spark.vx * 0.035, spark.y - spark.vy * 0.035);
+          ctx.lineTo(spark.x, spark.y);
+          ctx.stroke();
+          ctx.fillRect(spark.x - spark.size / 2, spark.y - spark.size / 2, spark.size, spark.size);
+        }
+      }
+      ctx.restore();
+    }
+
     drawPart(time) {
       if (this.partDelivered && !this.sorting) return;
-      const animation = this.sorting && this.sorting.part === this.part ? this.sorting : null;
+      const animation = this.sorting && this.sorting.part === this.part
+        ? this.sorting
+        : this.partArrival && this.partArrival.part === this.part
+          ? this.partArrival
+          : null;
       const actualWidth = this.part.exactWidth * PIXELS_PER_MM;
       const x = ANCHOR_X + PART_START_MM * PIXELS_PER_MM;
       const y = 299;
@@ -1915,17 +2101,11 @@
           animation.centerY - baseCenterY * animation.scale
         );
         ctx.scale(animation.scale, animation.scale);
+        ctx.globalAlpha *= animation.opacity ?? 1;
       }
       const breath = Math.sin(time * 4) * 0.025 + 0.975;
       const metal = ctx.createLinearGradient(x, y, x + actualWidth, y + 66);
-      const palettes = {
-        rod: ["#666c68", "#c3c4b8", "#68706c", "#93968b", "#4b514f"],
-        plate: ["#737871", "#abb0a8", "#5e6561", "#858984", "#464d4b"],
-        bar: ["#644d3f", "#c38b5e", "#6a5a4c", "#9d7657", "#443e38"],
-        strip: ["#53696a", "#b3c2b9", "#5d7777", "#9eafa7", "#3f5557"],
-        irregular: ["#675f53", "#c0aa82", "#68675d", "#a18a69", "#49483f"]
-      };
-      const palette = palettes[this.part.type] || palettes.plate;
+      const palette = PART_PALETTES[this.part.type] || PART_PALETTES.plate;
       palette.forEach((color, index) => metal.addColorStop(index / (palette.length - 1), color));
       ctx.fillStyle = metal;
       ctx.beginPath();
@@ -2036,9 +2216,11 @@
       if (animation) ctx.restore();
     }
 
-    drawCaliper() {
-      const nodeAX = ANCHOR_X + this.caliper.nodeA * PIXELS_PER_MM;
-      const nodeBX = ANCHOR_X + this.caliper.nodeB * PIXELS_PER_MM;
+    drawCaliper(time) {
+      const nodeAPosition = this.jawVisual.a;
+      const nodeBPosition = this.jawVisual.b;
+      const nodeAX = ANCHOR_X + nodeAPosition * PIXELS_PER_MM;
+      const nodeBX = ANCHOR_X + nodeBPosition * PIXELS_PER_MM;
       const jawY = 218;
       const baseY = 384;
       const scaleStartX = ANCHOR_X - 9 * PIXELS_PER_MM;
@@ -2101,8 +2283,8 @@
       ctx.moveTo(nodeBX, baseY + 11);
       ctx.lineTo(nodeBX, 423);
       ctx.stroke();
-      this.drawNodeVernier(nodeAX, this.caliper.nodeA, "A", 400, -1, selectedA);
-      this.drawNodeVernier(nodeBX, this.caliper.nodeB, "B", 423, 1, selectedB);
+      this.drawNodeVernier(nodeAX, nodeAPosition, "A", 400, -1, selectedA, time);
+      this.drawNodeVernier(nodeBX, nodeBPosition, "B", 423, 1, selectedB, time);
 
       ctx.fillStyle = contact ? "#a4b67b" : "#d5885e";
       ctx.font = "8px 'DM Mono', monospace";
@@ -2162,7 +2344,7 @@
       ctx.fillText("VERNIER CALIPER / Mk. IV", displayX + 8, 383);
     }
 
-    drawNodeVernier(nodeX, position, node, y, direction, selected) {
+    drawNodeVernier(nodeX, position, node, y, direction, selected, time) {
       const width = 9 * PIXELS_PER_MM;
       const left = direction < 0 ? nodeX - width : nodeX;
       const accent = node === "A" ? "#88b9b6" : "#df9a68";
@@ -2170,6 +2352,9 @@
       ctx.fillRect(left, y, width, 20);
       ctx.fillStyle = selected ? "#414b46" : "#303632";
       ctx.fillRect(left + 1, y + 1, width - 2, 18);
+      const sheenX = left + ((time * 38 + (node === "A" ? 0 : width / 2)) % width);
+      ctx.fillStyle = "rgba(231, 234, 215, .09)";
+      ctx.fillRect(sheenX - 2, y + 2, 4, 16);
       ctx.strokeStyle = selected ? accent : "#73796f";
       ctx.lineWidth = 1;
       ctx.strokeRect(left, y, width, 20);
