@@ -15,6 +15,78 @@
     { nominal: 24, tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5 },
     { nominal: 26, tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5 }
   ];
+  const WORKSHOP_LAYOUTS = [
+    {
+      name: "OLD CINDERHALL",
+      forge: { x: 745, y: 76, width: 184, height: 222 },
+      bellows: { x: 71, y: 197, scale: 1 },
+      anvil: { x: 163, y: 373, scale: 0.92 },
+      rack: { x: 286, y: 177, width: 165 },
+      console: { x: 600, y: 145 },
+      gantry: { x: 458, y: 67, width: 250 },
+      platformY: 416,
+      channelY: 472,
+      channels: [{ x: 0, width: 346 }, { x: 443, width: 517 }],
+      feature: "hammer",
+      featureX: 528
+    },
+    {
+      name: "QUENCHWORKS",
+      forge: { x: 714, y: 64, width: 210, height: 241 },
+      bellows: { x: 91, y: 183, scale: 0.88 },
+      anvil: { x: 194, y: 379, scale: 1.05 },
+      rack: { x: 295, y: 207, width: 136 },
+      console: { x: 590, y: 147 },
+      gantry: { x: 402, y: 59, width: 270 },
+      platformY: 405,
+      channelY: 458,
+      channels: [{ x: 20, width: 264 }, { x: 535, width: 405 }],
+      feature: "quench",
+      featureX: 461
+    },
+    {
+      name: "HAMMER GALLERY",
+      forge: { x: 772, y: 79, width: 155, height: 213 },
+      bellows: { x: 74, y: 211, scale: 0.93 },
+      anvil: { x: 140, y: 378, scale: 1.08 },
+      rack: { x: 280, y: 169, width: 211 },
+      console: { x: 595, y: 148 },
+      gantry: { x: 500, y: 59, width: 250 },
+      platformY: 421,
+      channelY: 482,
+      channels: [{ x: 0, width: 960 }],
+      feature: "press",
+      featureX: 560
+    },
+    {
+      name: "DROWNED FOUNDRY",
+      forge: { x: 704, y: 69, width: 211, height: 233 },
+      bellows: { x: 83, y: 190, scale: 0.9 },
+      anvil: { x: 174, y: 377, scale: 0.9 },
+      rack: { x: 280, y: 190, width: 145 },
+      console: { x: 570, y: 142 },
+      gantry: { x: 425, y: 58, width: 250 },
+      platformY: 410,
+      channelY: 447,
+      channels: [{ x: 0, width: 330 }, { x: 644, width: 316 }],
+      feature: "pipes",
+      featureX: 483
+    },
+    {
+      name: "THE DEEP HEARTH",
+      forge: { x: 743, y: 61, width: 187, height: 246 },
+      bellows: { x: 59, y: 184, scale: 1.08 },
+      anvil: { x: 189, y: 371, scale: 1.02 },
+      rack: { x: 300, y: 185, width: 160 },
+      console: { x: 584, y: 144 },
+      gantry: { x: 465, y: 51, width: 260 },
+      platformY: 402,
+      channelY: 466,
+      channels: [{ x: 25, width: 388 }, { x: 512, width: 420 }],
+      feature: "wheel",
+      featureX: 521
+    }
+  ];
 
   const $ = (selector) => document.querySelector(selector);
   const canvas = $("#gameCanvas");
@@ -119,7 +191,9 @@
       this.lastFrame = 0;
       this.draggingJaw = false;
       this.flash = null;
-      this.particles = Array.from({ length: 42 }, () => this.makeEmber());
+      this.particles = [];
+      this.smoke = [];
+      this.seedAtmosphere();
       this.resizeCanvas();
       this.bindEvents();
       this.refreshUI();
@@ -127,13 +201,35 @@
     }
 
     makeEmber() {
+      const { forge } = this.getWorkshopLayout();
       return {
-        x: randomBetween(25, WIDTH - 20),
-        y: randomBetween(30, 245),
-        size: randomBetween(0.7, 2.2),
-        speed: randomBetween(5, 19),
-        phase: randomBetween(0, Math.PI * 2)
+        x: randomBetween(forge.x + forge.width * 0.28, forge.x + forge.width * 0.72),
+        y: forge.y + forge.height * 0.76,
+        size: randomBetween(0.8, 2.3),
+        speed: randomBetween(22, 52),
+        phase: randomBetween(0, 1)
       };
+    }
+
+    makeSmoke() {
+      const { forge } = this.getWorkshopLayout();
+      return {
+        x: forge.x + forge.width * randomBetween(0.38, 0.62),
+        y: 38,
+        size: randomBetween(9, 17),
+        speed: randomBetween(8, 17),
+        phase: randomBetween(0, 1),
+        sway: randomBetween(7, 20)
+      };
+    }
+
+    getWorkshopLayout() {
+      return WORKSHOP_LAYOUTS[this.levelIndex];
+    }
+
+    seedAtmosphere() {
+      this.particles = Array.from({ length: 38 }, () => this.makeEmber());
+      this.smoke = Array.from({ length: 10 }, () => this.makeSmoke());
     }
 
     resizeCanvas() {
@@ -230,6 +326,7 @@
 
     resetLevel() {
       this.level = LEVELS[this.levelIndex];
+      this.seedAtmosphere();
       this.elapsed = 0;
       this.remaining = this.level.seconds;
       this.hazard = null;
@@ -452,7 +549,8 @@
     draw(time) {
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
       this.drawBackground(time);
-      this.drawFurnace();
+      this.drawWorkshop(time);
+      this.drawAtmosphere(time);
       this.drawSceneLabels();
       this.drawPart(time);
       this.drawCaliper();
@@ -462,96 +560,642 @@
 
     drawBackground(time) {
       const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-      gradient.addColorStop(0, "#272a27");
-      gradient.addColorStop(0.64, "#1c201e");
+      gradient.addColorStop(0, "#302d28");
+      gradient.addColorStop(0.62, "#252522");
       gradient.addColorStop(1, "#171918");
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-      ctx.fillStyle = "#242724";
-      ctx.fillRect(0, 0, WIDTH, 73);
-      ctx.strokeStyle = "rgba(201, 191, 157, .035)";
-      ctx.lineWidth = 1;
-      for (let x = 20; x < WIDTH; x += 32) {
-        ctx.beginPath();
-        ctx.moveTo(x, 74);
-        ctx.lineTo(x, 300);
-        ctx.stroke();
-      }
-      for (let y = 90; y < 300; y += 32) {
+      ctx.fillStyle = "#2d2b26";
+      ctx.fillRect(0, 0, WIDTH, 414);
+      for (let row = 0, y = 12; y < 414; row += 1, y += 25) {
+        ctx.strokeStyle = row % 2 ? "rgba(11, 13, 12, .32)" : "rgba(12, 14, 13, .47)";
+        ctx.lineWidth = row % 5 === 0 ? 2 : 1;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(WIDTH, y);
         ctx.stroke();
+        const offset = row % 2 ? 0 : 35;
+        for (let x = offset; x < WIDTH; x += 70) {
+          ctx.beginPath();
+          ctx.moveTo(x, y - 25);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
       }
 
-      this.particles.forEach((ember) => {
-        ember.y -= ember.speed * 0.018;
-        ember.phase += 0.025;
-        if (ember.y < 45) {
-          ember.y = randomBetween(220, 360);
-          ember.x = randomBetween(25, WIDTH - 20);
-        }
-        ctx.globalAlpha = 0.2 + (Math.sin(time * 2.5 + ember.phase) + 1) * 0.18;
-        ctx.fillStyle = ember.size > 1.5 ? "#ff974d" : "#df7040";
+      const { forge } = this.getWorkshopLayout();
+      const glow = ctx.createRadialGradient(
+        forge.x + forge.width * 0.52, forge.y + forge.height * 0.65, 8,
+        forge.x + forge.width * 0.52, forge.y + forge.height * 0.65, 310
+      );
+      glow.addColorStop(0, `rgba(255, 115, 43, ${0.19 + Math.sin(time * 2.6) * 0.025})`);
+      glow.addColorStop(0.45, "rgba(190, 73, 34, .10)");
+      glow.addColorStop(1, "rgba(124, 51, 30, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, WIDTH, 420);
+    }
+
+    drawWorkshop(time) {
+      const layout = this.getWorkshopLayout();
+      this.drawPlatform(layout);
+      this.drawWaterChannels(layout, time);
+      this.drawOverheadPipes(layout);
+      this.drawFurnace(time);
+      this.drawBellows(layout.bellows, time);
+      this.drawAnvil(layout.anvil, time);
+      this.drawToolRack(layout.rack);
+      this.drawControlPanel(layout.console, time);
+      this.drawGantry(layout.gantry, time);
+      this.drawWorkshopFeature(layout, time);
+    }
+
+    drawAtmosphere(time) {
+      this.smoke.forEach((puff) => {
+        const life = (time * puff.speed * 0.025 + puff.phase) % 1;
+        const x = puff.x + Math.sin(time * 0.7 + puff.phase * 9) * puff.sway * life;
+        const y = puff.y - life * 48;
+        const size = puff.size + life * 17;
+        const alpha = (1 - life) * 0.16;
+        ctx.fillStyle = `rgba(125, 127, 120, ${alpha})`;
         ctx.beginPath();
-        ctx.arc(ember.x, ember.y, ember.size, 0, Math.PI * 2);
+        ctx.ellipse(x, y, size * 0.83, size * 0.52, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + size * 0.48, y + size * 0.16, size * 0.62, size * 0.43, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      this.particles.forEach((spark) => {
+        const life = (time * spark.speed * 0.035 + spark.phase) % 1;
+        const x = spark.x + Math.sin(time * 2.1 + spark.phase * 7) * (8 + life * 15);
+        const y = spark.y - life * 130;
+        const alpha = (1 - life) * (0.28 + Math.sin(time * 9 + spark.phase * 12) * 0.1);
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.strokeStyle = "#ffb25f";
+        ctx.lineWidth = spark.size > 1.6 ? 1.4 : 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 1.5, y - spark.size * 3);
+        ctx.stroke();
+        ctx.fillStyle = "#ff8c43";
+        ctx.beginPath();
+        ctx.arc(x, y, spark.size, 0, Math.PI * 2);
         ctx.fill();
       });
       ctx.globalAlpha = 1;
-
-      const furnaceGlow = ctx.createRadialGradient(800, 170, 2, 800, 170, 300);
-      furnaceGlow.addColorStop(0, "rgba(199, 86, 38, .20)");
-      furnaceGlow.addColorStop(1, "rgba(199, 86, 38, 0)");
-      ctx.fillStyle = furnaceGlow;
-      ctx.fillRect(500, 60, 460, 340);
-      ctx.fillStyle = "#181b19";
-      ctx.fillRect(0, 410, WIDTH, 110);
     }
 
-    drawFurnace() {
-      ctx.fillStyle = "#302b25";
-      ctx.fillRect(731, 76, 195, 220);
-      ctx.fillStyle = "#201f1b";
-      ctx.fillRect(745, 90, 167, 193);
-      ctx.strokeStyle = "#554335";
-      ctx.lineWidth = 4;
-      ctx.strokeRect(738, 83, 181, 207);
-      const fire = ctx.createRadialGradient(830, 226, 4, 830, 226, 82);
-      fire.addColorStop(0, "rgba(255, 164, 71, .8)");
-      fire.addColorStop(0.36, "rgba(223, 91, 38, .48)");
-      fire.addColorStop(1, "rgba(114, 43, 26, 0)");
-      ctx.fillStyle = fire;
-      ctx.fillRect(747, 139, 163, 140);
+    drawPlatform(layout) {
+      const top = layout.platformY;
+      const floor = ctx.createLinearGradient(0, top, 0, HEIGHT);
+      floor.addColorStop(0, "#4a4b45");
+      floor.addColorStop(0.11, "#303330");
+      floor.addColorStop(1, "#1c201e");
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, top, WIDTH, HEIGHT - top);
+      ctx.fillStyle = "#717168";
+      ctx.fillRect(0, top, WIDTH, 3);
+      ctx.fillStyle = "#242724";
+      ctx.fillRect(0, top + 8, WIDTH, 2);
+
+      for (let x = 18; x < WIDTH; x += 88) {
+        ctx.fillStyle = "#9c9885";
+        ctx.beginPath();
+        ctx.arc(x, top + 16, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#353733";
+        ctx.beginPath();
+        ctx.arc(x, top + 16, 0.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(178, 172, 151, .08)";
+        ctx.beginPath();
+        ctx.moveTo(x + 13, top + 4);
+        ctx.lineTo(x + 76, top + 4);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "rgba(8, 10, 9, .34)";
+      ctx.fillRect(0, top + 34, WIDTH, 2);
+      ctx.fillStyle = "rgba(187, 112, 62, .08)";
+      ctx.fillRect(0, top + 3, WIDTH, 3);
+    }
+
+    drawWaterChannels(layout, time) {
+      layout.channels.forEach((channel, index) => {
+        const { x, width } = channel;
+        const y = layout.channelY + (index % 2) * 3;
+        const water = ctx.createLinearGradient(0, y, 0, y + 34);
+        water.addColorStop(0, "#273b3b");
+        water.addColorStop(0.32, "#152b2d");
+        water.addColorStop(1, "#101c1d");
+        ctx.fillStyle = "#575951";
+        ctx.fillRect(x, y - 5, width, 7);
+        ctx.fillStyle = water;
+        ctx.fillRect(x + 4, y + 2, width - 8, 30);
+        ctx.fillStyle = "#888675";
+        ctx.fillRect(x, y - 5, width, 2);
+        ctx.fillStyle = "rgba(120, 194, 193, .46)";
+        ctx.fillRect(x + 4, y + 2, width - 8, 1);
+        ctx.strokeStyle = "rgba(114, 188, 189, .25)";
+        ctx.lineWidth = 1;
+        for (let wave = 0; wave < 3; wave += 1) {
+          const waveX = x + ((time * (28 + wave * 8) + wave * 92) % Math.max(width - 28, 1));
+          const waveY = y + 9 + wave * 8;
+          ctx.beginPath();
+          ctx.moveTo(waveX, waveY);
+          ctx.quadraticCurveTo(waveX + 8, waveY - 2, waveX + 16, waveY);
+          ctx.quadraticCurveTo(waveX + 24, waveY + 2, waveX + 32, waveY);
+          ctx.stroke();
+        }
+        for (let bolt = x + 17; bolt < x + width - 10; bolt += 70) {
+          ctx.fillStyle = "#9b9987";
+          ctx.beginPath();
+          ctx.arc(bolt, y - 2, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    drawOverheadPipes(layout) {
+      const { forge } = layout;
+      ctx.fillStyle = "#1b1d1b";
+      ctx.fillRect(18, 54, WIDTH - 36, 10);
+      ctx.fillStyle = "#5b5c53";
+      ctx.fillRect(18, 54, WIDTH - 36, 3);
+      ctx.fillStyle = "#282b28";
+      ctx.fillRect(33, 64, 13, 327);
+      ctx.fillRect(WIDTH - 46, 64, 13, 327);
+      ctx.fillStyle = "#66645a";
+      ctx.fillRect(35, 64, 3, 327);
+      ctx.fillRect(WIDTH - 44, 64, 3, 327);
+
+      const pipeX = forge.x + forge.width * 0.48;
+      ctx.fillStyle = "#252a29";
+      ctx.fillRect(pipeX, 0, 22, forge.y + 44);
+      ctx.fillStyle = "#565b55";
+      ctx.fillRect(pipeX + 3, 0, 3, forge.y + 38);
+      ctx.fillStyle = "#111413";
+      ctx.fillRect(pipeX - 7, Math.max(0, forge.y - 23), 36, 9);
+      ctx.fillStyle = "#66675e";
+      ctx.fillRect(pipeX - 8, forge.y + 35, 39, 5);
+      ctx.fillStyle = "#343733";
+      ctx.fillRect(107, 66, 12, 115);
+      ctx.fillRect(106, 66, 27, 8);
+      ctx.fillStyle = "#707064";
+      ctx.fillRect(108, 167, 10, 4);
+    }
+
+    drawFurnace(time) {
+      const { forge } = this.getWorkshopLayout();
+      const { x, y, width: w, height: h } = forge;
+      const pulse = 0.92 + Math.sin(time * 3.2) * 0.08;
+      const chimneyX = x + w * 0.36;
+      const chimneyW = w * 0.29;
+      const mouthX = x + w * 0.15;
+      const mouthY = y + h * 0.34;
+      const mouthW = w * 0.7;
+      const mouthH = h * 0.46;
+
+      ctx.fillStyle = "#222320";
+      ctx.fillRect(chimneyX - 11, 0, chimneyW + 22, y + 41);
+      ctx.fillStyle = "#4a4941";
+      ctx.fillRect(chimneyX - 11, 0, 4, y + 40);
+      ctx.fillStyle = "#151715";
+      ctx.fillRect(chimneyX - 17, Math.max(0, y - 13), chimneyW + 34, 12);
+      ctx.fillStyle = "#77746a";
+      ctx.fillRect(chimneyX - 17, y + 29, chimneyW + 34, 4);
+      ctx.fillStyle = "#373832";
+      ctx.fillRect(chimneyX - 15, y + 41, chimneyW + 30, 12);
+
+      ctx.fillStyle = "#292922";
+      ctx.fillRect(x - 8, y + h - 15, w + 16, 24);
+      ctx.fillStyle = "#6b5945";
+      ctx.fillRect(x - 8, y + h - 16, w + 16, 4);
+      ctx.fillStyle = "#34332d";
+      ctx.fillRect(x, y, w, h - 8);
+      ctx.fillStyle = "#5b4938";
+      ctx.fillRect(x + 5, y + 4, w - 10, h - 13);
+      ctx.fillStyle = "#352f27";
+      ctx.fillRect(x + 11, y + 9, w - 22, h - 24);
+
+      for (let row = 0; row < 5; row += 1) {
+        const brickY = y + 15 + row * 22;
+        ctx.strokeStyle = "rgba(159, 119, 80, .25)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 8, brickY);
+        ctx.lineTo(x + w - 8, brickY);
+        ctx.stroke();
+        const start = row % 2 ? x + 16 : x + 32;
+        for (let bx = start; bx < x + w - 10; bx += 42) {
+          ctx.beginPath();
+          ctx.moveTo(bx, brickY - 22);
+          ctx.lineTo(bx, brickY);
+          ctx.stroke();
+        }
+      }
+
       ctx.fillStyle = "#171816";
+      ctx.fillRect(mouthX - 5, mouthY - 5, mouthW + 10, mouthH + 10);
+      ctx.strokeStyle = "#887050";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(mouthX - 4, mouthY - 4, mouthW + 8, mouthH + 8);
+      const fire = ctx.createRadialGradient(
+        x + w * 0.51, mouthY + mouthH * 0.58, 2,
+        x + w * 0.51, mouthY + mouthH * 0.58, w * 0.56
+      );
+      fire.addColorStop(0, `rgba(255, 211, 116, ${0.83 * pulse})`);
+      fire.addColorStop(0.25, `rgba(255, 125, 43, ${0.82 * pulse})`);
+      fire.addColorStop(0.64, "rgba(194, 58, 29, .72)");
+      fire.addColorStop(1, "rgba(55, 24, 19, .45)");
+      ctx.fillStyle = fire;
+      ctx.fillRect(mouthX, mouthY, mouthW, mouthH);
+
+      ctx.fillStyle = "#241916";
       ctx.beginPath();
-      ctx.moveTo(765, 257);
-      ctx.lineTo(780, 220);
-      ctx.lineTo(801, 249);
-      ctx.lineTo(818, 208);
-      ctx.lineTo(845, 252);
-      ctx.lineTo(866, 217);
-      ctx.lineTo(898, 260);
+      ctx.moveTo(mouthX + 2, mouthY + mouthH);
+      ctx.lineTo(mouthX + mouthW - 2, mouthY + mouthH);
+      ctx.lineTo(mouthX + mouthW - 2, mouthY + mouthH * 0.68);
+      ctx.lineTo(mouthX + mouthW * 0.78, mouthY + mouthH * 0.8);
+      ctx.lineTo(mouthX + mouthW * 0.63, mouthY + mouthH * 0.66);
+      ctx.lineTo(mouthX + mouthW * 0.46, mouthY + mouthH * 0.83);
+      ctx.lineTo(mouthX + mouthW * 0.25, mouthY + mouthH * 0.7);
+      ctx.lineTo(mouthX + 2, mouthY + mouthH * 0.82);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = "#574131";
-      ctx.lineWidth = 6;
+
+      for (let coal = 0; coal < 7; coal += 1) {
+        const coalX = mouthX + 10 + coal * (mouthW - 22) / 6;
+        const coalY = mouthY + mouthH * (0.82 + Math.sin(time * 2 + coal) * 0.025);
+        ctx.fillStyle = coal % 2 ? "#ee7435" : "#ffad4c";
+        ctx.beginPath();
+        ctx.ellipse(coalX, coalY, 4 + (coal % 3), 2.5, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const flameX = x + w * 0.5;
+      const flameBase = mouthY + mouthH * 0.75;
+      const flameHeight = mouthH * (0.43 + Math.sin(time * 5.2) * 0.045);
+      ctx.fillStyle = "rgba(255, 198, 91, .9)";
       ctx.beginPath();
-      ctx.moveTo(765, 286);
-      ctx.lineTo(901, 286);
+      ctx.moveTo(flameX - w * 0.16, flameBase);
+      ctx.quadraticCurveTo(flameX - w * 0.24, flameBase - flameHeight * 0.52, flameX - w * 0.08, flameBase - flameHeight);
+      ctx.quadraticCurveTo(flameX - w * 0.02, flameBase - flameHeight * 0.57, flameX + w * 0.01, flameBase - flameHeight * 0.9);
+      ctx.quadraticCurveTo(flameX + w * 0.13, flameBase - flameHeight * 0.46, flameX + w * 0.2, flameBase);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#fff0a7";
+      ctx.beginPath();
+      ctx.moveTo(flameX - w * 0.07, flameBase);
+      ctx.quadraticCurveTo(flameX - w * 0.11, flameBase - flameHeight * 0.38, flameX, flameBase - flameHeight * 0.72);
+      ctx.quadraticCurveTo(flameX + w * 0.09, flameBase - flameHeight * 0.34, flameX + w * 0.09, flameBase);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#181a18";
+      ctx.fillRect(x + 7, y + h - 27, w - 14, 13);
+      ctx.fillStyle = "#746449";
+      ctx.fillRect(x + 11, y + h - 26, w - 22, 3);
+      ctx.fillStyle = `rgba(255, 136, 54, ${0.65 + Math.sin(time * 4) * 0.14})`;
+      ctx.fillRect(x + w * 0.31, y + h - 24, w * 0.38, 2);
+
+      for (const [boltX, boltY] of [[x + 9, y + 9], [x + w - 9, y + 9], [x + 9, y + h - 20], [x + w - 9, y + h - 20]]) {
+        ctx.fillStyle = "#b29a73";
+        ctx.beginPath();
+        ctx.arc(boltX, boltY, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#c9b99a";
+      ctx.font = "8px 'Cascadia Mono', Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("CINDER HEARTH", x + w / 2, y + 17);
+      ctx.fillStyle = "#ef9a53";
+      ctx.fillText(`${960 + Math.round(Math.sin(time * 1.7) * 12)}°`, x + w / 2, y + 31);
+      ctx.textAlign = "left";
+    }
+
+    drawBellows(bellows, time) {
+      const { x, y, scale } = bellows;
+      const s = scale;
+      const breath = Math.sin(time * 2.6) * 5 * s;
+      ctx.fillStyle = "rgba(0, 0, 0, .35)";
+      ctx.fillRect(x + 5, y + 65 * s, 119 * s, 7 * s);
+      ctx.fillStyle = "#30251d";
+      ctx.fillRect(x + 9 * s, y + 55 * s, 103 * s, 13 * s);
+      ctx.fillStyle = "#72503a";
+      ctx.fillRect(x + 16 * s, y + 7 * s, 14 * s, 52 * s);
+      ctx.fillRect(x + 82 * s + breath, y + 6 * s, 14 * s, 53 * s);
+      ctx.fillStyle = "#3e2e24";
+      ctx.beginPath();
+      ctx.moveTo(x + 30 * s, y + 10 * s);
+      ctx.lineTo(x + (79 + breath) * s, y + 10 * s);
+      ctx.lineTo(x + (83 + breath) * s, y + 55 * s);
+      ctx.lineTo(x + 29 * s, y + 55 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#815538";
+      ctx.beginPath();
+      ctx.moveTo(x + 31 * s, y + 12 * s);
+      ctx.lineTo(x + (79 + breath) * s, y + 12 * s);
+      ctx.lineTo(x + (81 + breath) * s, y + 52 * s);
+      ctx.lineTo(x + 30 * s, y + 52 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#32251d";
+      ctx.lineWidth = 3 * s;
+      for (let fold = 0; fold < 5; fold += 1) {
+        const foldX = x + (37 + fold * 9 + breath * fold / 5) * s;
+        ctx.beginPath();
+        ctx.moveTo(foldX, y + 13 * s);
+        ctx.lineTo(foldX - 3 * s, y + 51 * s);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#777366";
+      ctx.fillRect(x + 3 * s, y + 2 * s, 111 * s, 5 * s);
+      ctx.fillStyle = "#393a34";
+      ctx.fillRect(x + 8 * s, y, 101 * s, 4 * s);
+      ctx.strokeStyle = "#b18a58";
+      ctx.lineWidth = 3 * s;
+      ctx.beginPath();
+      ctx.moveTo(x + 13 * s, y + 2 * s);
+      ctx.lineTo(x - 10 * s, y - 6 * s + breath);
+      ctx.lineTo(x - 21 * s, y - 6 * s + breath);
       ctx.stroke();
-      ctx.fillStyle = "#797064";
-      ctx.font = "9px 'DM Mono', monospace";
-      ctx.fillText("CINDER HEARTH", 778, 112);
-      ctx.fillStyle = "#bc6741";
-      ctx.fillText("1100°", 840, 130);
-      ctx.fillStyle = "#353631";
-      ctx.fillRect(770, 298, 112, 7);
-      ctx.fillStyle = "#b95c34";
-      ctx.fillRect(770, 298, 69, 7);
+      ctx.fillStyle = "#9b7a50";
+      ctx.beginPath();
+      ctx.arc(x + 12 * s, y + 3 * s, 5 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#d18b4e";
+      ctx.fillRect(x + 106 * s, y + 19 * s, 11 * s, 7 * s);
+      ctx.fillStyle = "#54564d";
+      ctx.fillRect(x + 112 * s, y + 16 * s, 6 * s, 13 * s);
+    }
+
+    drawAnvil(anvil, time) {
+      const { x, y, scale: s } = anvil;
+      ctx.fillStyle = "rgba(0, 0, 0, .32)";
+      ctx.fillRect(x - 4 * s, y + 51 * s, 105 * s, 10 * s);
+      ctx.fillStyle = "#463a30";
+      ctx.fillRect(x + 29 * s, y + 31 * s, 37 * s, 26 * s);
+      ctx.fillStyle = "#565951";
+      ctx.beginPath();
+      ctx.moveTo(x + 17 * s, y + 19 * s);
+      ctx.lineTo(x + 80 * s, y + 19 * s);
+      ctx.lineTo(x + 72 * s, y + 34 * s);
+      ctx.lineTo(x + 63 * s, y + 39 * s);
+      ctx.lineTo(x + 34 * s, y + 39 * s);
+      ctx.lineTo(x + 24 * s, y + 32 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#85887f";
+      ctx.beginPath();
+      ctx.moveTo(x + 6 * s, y + 17 * s);
+      ctx.lineTo(x + 20 * s, y + 11 * s);
+      ctx.lineTo(x + 76 * s, y + 11 * s);
+      ctx.lineTo(x + 93 * s, y + 17 * s);
+      ctx.lineTo(x + 78 * s, y + 24 * s);
+      ctx.lineTo(x + 23 * s, y + 24 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#adb0a5";
+      ctx.fillRect(x + 20 * s, y + 11 * s, 56 * s, 3 * s);
+      ctx.fillStyle = "#585c55";
+      ctx.beginPath();
+      ctx.moveTo(x + 32 * s, y + 39 * s);
+      ctx.lineTo(x + 64 * s, y + 39 * s);
+      ctx.lineTo(x + 76 * s, y + 55 * s);
+      ctx.lineTo(x + 20 * s, y + 55 * s);
+      ctx.closePath();
+      ctx.fill();
+      const billet = ctx.createLinearGradient(x + 34 * s, y, x + 68 * s, y + 8 * s);
+      billet.addColorStop(0, "#b94c26");
+      billet.addColorStop(0.5, "#ffd071");
+      billet.addColorStop(1, "#d94e25");
+      ctx.fillStyle = billet;
+      ctx.fillRect(x + 37 * s, y + 7 * s + Math.sin(time * 3) * s, 28 * s, 5 * s);
+      ctx.fillStyle = "#fff0b0";
+      ctx.fillRect(x + 42 * s, y + 8 * s + Math.sin(time * 3) * s, 18 * s, 1.5 * s);
+      ctx.fillStyle = "#7a6650";
+      ctx.fillRect(x - 1 * s, y + 55 * s, 99 * s, 5 * s);
+    }
+
+    drawToolRack(rack) {
+      const { x, y, width } = rack;
+      ctx.fillStyle = "rgba(0, 0, 0, .3)";
+      ctx.fillRect(x + 6, y + 57, width, 7);
+      ctx.fillStyle = "#343832";
+      ctx.fillRect(x, y, width, 7);
+      ctx.fillStyle = "#888477";
+      ctx.fillRect(x + 3, y, width - 6, 2);
+      for (let hook = x + 12; hook < x + width - 5; hook += 28) {
+        ctx.strokeStyle = "#8b806d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(hook, y + 6);
+        ctx.lineTo(hook, y + 14);
+        ctx.quadraticCurveTo(hook, y + 21, hook + 6, y + 21);
+        ctx.stroke();
+      }
+      const tools = Math.max(3, Math.floor(width / 40));
+      for (let tool = 0; tool < tools; tool += 1) {
+        const tx = x + 19 + tool * ((width - 35) / Math.max(1, tools - 1));
+        ctx.strokeStyle = tool % 2 ? "#a6784d" : "#72766e";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(tx, y + 20);
+        ctx.lineTo(tx + (tool % 2 ? 2 : -2), y + 51);
+        ctx.stroke();
+        ctx.fillStyle = tool % 2 ? "#888478" : "#b18d62";
+        ctx.fillRect(tx - 6, y + 17, 13, 6);
+        ctx.fillRect(tool % 2 ? tx + 5 : tx - 8, y + 14, 4, 10);
+      }
+      ctx.fillStyle = "#b7814c";
+      ctx.fillRect(x + 2, y + 7, 3, 8);
+      ctx.fillRect(x + width - 5, y + 7, 3, 8);
+    }
+
+    drawControlPanel(panel, time) {
+      const { x, y } = panel;
+      ctx.fillStyle = "#161917";
+      ctx.fillRect(x + 4, y + 5, 73, 103);
+      ctx.fillStyle = "#454840";
+      ctx.fillRect(x, y, 73, 103);
+      ctx.fillStyle = "#65665b";
+      ctx.fillRect(x + 4, y + 3, 65, 3);
+      ctx.fillStyle = "#222723";
+      ctx.fillRect(x + 8, y + 10, 57, 34);
+      ctx.fillStyle = "#9bb187";
+      ctx.fillRect(x + 12, y + 14, 48, 25);
+      ctx.fillStyle = "#344137";
+      ctx.font = "7px 'Cascadia Mono', Consolas, monospace";
+      ctx.fillText("HEARTH CTRL", x + 15, y + 24);
+      ctx.fillText(`AIR ${Math.round(62 + Math.sin(time * 1.1) * 4)}%`, x + 15, y + 34);
+      for (let button = 0; button < 4; button += 1) {
+        const bx = x + 14 + (button % 2) * 24;
+        const by = y + 55 + Math.floor(button / 2) * 17;
+        ctx.fillStyle = button === 0 ? "#cb7042" : "#7f8e71";
+        ctx.beginPath();
+        ctx.arc(bx, by, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255, 231, 173, .38)";
+        ctx.beginPath();
+        ctx.arc(bx - 1, by - 1, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = "#1c201d";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(x + 52, y + 80, 10, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#c68e5b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 52, y + 80);
+      ctx.lineTo(x + 57 + Math.sin(time) * 3, y + 72);
+      ctx.stroke();
+      ctx.fillStyle = "#acaa9d";
+      ctx.font = "6px 'Cascadia Mono', Consolas, monospace";
+      ctx.fillText("DRAFT / FLOW", x + 10, y + 98);
+    }
+
+    drawGantry(gantry, time) {
+      const { x, y, width } = gantry;
+      ctx.fillStyle = "#252926";
+      ctx.fillRect(x, y, width, 12);
+      ctx.fillStyle = "#77776a";
+      ctx.fillRect(x + 4, y, width - 8, 3);
+      for (let bolt = x + 12; bolt < x + width; bolt += 48) {
+        ctx.fillStyle = "#aaa18c";
+        ctx.beginPath();
+        ctx.arc(bolt, y + 6, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const hookX = x + width * 0.68;
+      const drop = Math.sin(time * 1.5) * 2;
+      ctx.strokeStyle = "#67675e";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hookX, y + 12);
+      ctx.lineTo(hookX, y + 47 + drop);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(hookX, y + 47 + drop);
+      ctx.quadraticCurveTo(hookX, y + 56 + drop, hookX + 8, y + 56 + drop);
+      ctx.stroke();
+      ctx.fillStyle = "#b1a68d";
+      ctx.fillRect(hookX - 4, y + 12, 8, 6);
+      ctx.fillStyle = "#3a3d38";
+      ctx.fillRect(x + 9, y - 8, 13, 9);
+      ctx.fillRect(x + width - 22, y - 8, 13, 9);
+    }
+
+    drawWorkshopFeature(layout, time) {
+      const x = layout.featureX;
+      if (layout.feature === "hammer") {
+        const strike = Math.max(0, Math.sin(time * 2.1)) * 9;
+        ctx.fillStyle = "#353934";
+        ctx.fillRect(x, 148, 14, 82);
+        ctx.fillStyle = "#77796f";
+        ctx.fillRect(x - 35, 225, 85, 8);
+        ctx.fillStyle = "#ab8c60";
+        ctx.fillRect(x + 2, 172 + strike, 10, 48);
+        ctx.fillStyle = "#666a63";
+        ctx.fillRect(x - 13, 162 + strike, 39, 18);
+        ctx.fillStyle = "#ac8060";
+        ctx.fillRect(x - 11, 164 + strike, 35, 4);
+        ctx.fillStyle = "#3c403a";
+        ctx.fillRect(x - 4, 137, 22, 11);
+      } else if (layout.feature === "quench") {
+        const ripple = Math.sin(time * 2.8) * 2;
+        ctx.fillStyle = "#30342f";
+        ctx.fillRect(x, 363, 136, 47);
+        ctx.fillStyle = "#77776b";
+        ctx.fillRect(x - 4, 359, 144, 7);
+        ctx.fillStyle = "#1c3437";
+        ctx.fillRect(x + 7, 369, 122, 29);
+        ctx.strokeStyle = "rgba(115, 202, 202, .56)";
+        ctx.beginPath();
+        ctx.moveTo(x + 15, 377 + ripple);
+        ctx.quadraticCurveTo(x + 40, 373 - ripple, x + 65, 377 + ripple);
+        ctx.quadraticCurveTo(x + 92, 381 - ripple, x + 120, 376);
+        ctx.stroke();
+        ctx.fillStyle = "#afb0a2";
+        ctx.fillRect(x + 15, 353, 5, 13);
+        ctx.fillRect(x + 115, 353, 5, 13);
+        ctx.fillStyle = "#6d624e";
+        ctx.fillRect(x + 22, 347, 82, 4);
+      } else if (layout.feature === "press") {
+        const ramY = Math.sin(time * 1.4) * 3;
+        ctx.fillStyle = "#30332f";
+        ctx.fillRect(x, 151, 15, 111);
+        ctx.fillRect(x + 73, 151, 15, 111);
+        ctx.fillStyle = "#77786e";
+        ctx.fillRect(x - 8, 149, 104, 13);
+        ctx.fillStyle = "#5e625a";
+        ctx.fillRect(x + 38, 157, 13, 48 + ramY);
+        ctx.fillStyle = "#9d8160";
+        ctx.fillRect(x + 23, 205 + ramY, 43, 13);
+        ctx.fillStyle = "#575b54";
+        ctx.fillRect(x + 9, 250, 86, 11);
+        ctx.fillStyle = "#b4512d";
+        ctx.fillRect(x + 34, 246, 21, 3);
+        ctx.strokeStyle = "#9b8e73";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x + 45, 136, 23, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#9b8e73";
+        ctx.beginPath();
+        ctx.arc(x + 45, 136, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (layout.feature === "pipes") {
+        for (let pipe = 0; pipe < 3; pipe += 1) {
+          const pipeX = x + pipe * 30;
+          ctx.fillStyle = "#363b37";
+          ctx.fillRect(pipeX, 154, 11, 196);
+          ctx.fillStyle = "#73766c";
+          ctx.fillRect(pipeX + 2, 154, 2, 196);
+          ctx.fillStyle = "#363b37";
+          ctx.fillRect(pipeX - 5, 184 + pipe * 19, 21, 7);
+        }
+        ctx.fillStyle = "rgba(193, 205, 190, .13)";
+        ctx.beginPath();
+        ctx.ellipse(x + 41, 143 - Math.sin(time * 1.7) * 7, 29, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (layout.feature === "wheel") {
+        const centerX = x + 33;
+        const centerY = 229;
+        ctx.strokeStyle = "#62665d";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#a18a62";
+        ctx.lineWidth = 3;
+        for (let spoke = 0; spoke < 8; spoke += 1) {
+          const angle = time * 0.35 + spoke * Math.PI / 4;
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.lineTo(centerX + Math.cos(angle) * 31, centerY + Math.sin(angle) * 31);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#777a70";
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#494d46";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(centerX + 31, centerY);
+        ctx.lineTo(centerX + 72, centerY);
+        ctx.lineTo(centerX + 72, 320);
+        ctx.stroke();
+      }
     }
 
     drawSceneLabels() {
+      ctx.fillStyle = "#b17a50";
+      ctx.font = "8px 'Cascadia Mono', Consolas, monospace";
+      ctx.fillText(`WORKSHOP / ${this.getWorkshopLayout().name}`, 516, 33);
       ctx.fillStyle = "#929187";
       ctx.font = "9px 'DM Mono', monospace";
       ctx.fillText("MEASURE & SORT", 31, 33);

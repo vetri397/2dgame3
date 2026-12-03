@@ -133,7 +133,8 @@ button { font: inherit; }
   border: 1px solid #3c3b34;
   background: #171a19;
 }
-#gameCanvas { display: block; width: 100%; height: auto; aspect-ratio: 960 / 520; }
+#gameCanvas { display: block; width: 100%; height: auto; aspect-ratio: 960 / 520; cursor: grab; touch-action: none; }
+#gameCanvas:active { cursor: grabbing; }
 .canvas-corner-note {
   position: absolute;
   left: 13px;
