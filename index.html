@@ -103,7 +103,7 @@
           </div>
           <p class="dialog-intro">Every room has a different rhythm. Select a shift to start there.</p>
           <div class="level-card-list">
-            <button class="level-card" type="button" data-level="0"><span class="level-card-number">01</span><span><strong>OLD CINDERHALL</strong><small>±0.50 mm <i>·</i> 6 castings <i>·</i> Forgiving</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="0"><span class="level-card-number">01</span><span><strong>THE BLACKSMITH APPRENTICE</strong><small>EASY <i>·</i> ±0.50 mm <i>·</i> 4 castings</small></span><b>→</b></button>
             <button class="level-card" type="button" data-level="1"><span class="level-card-number">02</span><span><strong>QUENCHWORKS</strong><small>±0.40 mm <i>·</i> 7 castings <i>·</i> Steady</small></span><b>→</b></button>
             <button class="level-card" type="button" data-level="2"><span class="level-card-number">03</span><span><strong>HAMMER GALLERY</strong><small>±0.35 mm <i>·</i> 8 castings <i>·</i> Demanding</small></span><b>→</b></button>
             <button class="level-card" type="button" data-level="3"><span class="level-card-number">04</span><span><strong>DROWNED FOUNDRY</strong><small>±0.30 mm <i>·</i> 9 castings <i>·</i> Severe</small></span><b>→</b></button>
@@ -170,12 +170,13 @@
         <div class="stat-card level-stat">
           <span class="stat-label">CURRENT SHIFT</span>
           <strong id="levelValue">01 <span>/ 05</span></strong>
+          <small class="level-name" id="levelName">THE BLACKSMITH APPRENTICE</small>
           <div class="level-progress" id="levelProgress" role="progressbar" aria-label="Shift progression" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"></div>
         </div>
         <div class="stat-card">
           <span class="stat-label">TIME REMAINING</span>
-          <strong class="timer-value" id="timerValue">01:15</strong>
-          <div class="stat-meter timer-meter" role="progressbar" aria-label="Shift time remaining" aria-valuemin="0" aria-valuemax="75" aria-valuenow="75"><i id="timerBar"></i></div>
+          <strong class="timer-value" id="timerValue">02:00</strong>
+          <div class="stat-meter timer-meter" role="progressbar" aria-label="Shift time remaining" aria-valuemin="0" aria-valuemax="120" aria-valuenow="120"><i id="timerBar"></i></div>
         </div>
         <div class="stat-card">
           <span class="stat-label">HEARTH SCORE</span>
@@ -183,13 +184,13 @@
         </div>
         <div class="stat-card remaining-stat">
           <span class="stat-label">PARTS REMAINING</span>
-          <strong id="partsRemainingValue"><span class="remaining-count" id="partsRemainingCount">06</span> <span>TO SORT</span></strong>
-          <div class="stat-meter remaining-meter" role="progressbar" aria-label="Parts remaining in shift" aria-valuemin="0" aria-valuemax="6" aria-valuenow="6"><i id="partsRemainingBar"></i></div>
+          <strong id="partsRemainingValue"><span class="remaining-count" id="partsRemainingCount">04</span> <span>TO SORT</span></strong>
+          <div class="stat-meter remaining-meter" role="progressbar" aria-label="Parts remaining in shift" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4"><i id="partsRemainingBar"></i></div>
         </div>
         <div class="stat-card">
           <span class="stat-label">COMPLETED PARTS</span>
-          <strong id="partsValue">00 <span>/ 06</span></strong>
-          <div class="stat-meter completed-meter" role="progressbar" aria-label="Completed parts in shift" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0"><i id="partsCompletedBar"></i></div>
+          <strong id="partsValue">00 <span>/ 04</span></strong>
+          <div class="stat-meter completed-meter" role="progressbar" aria-label="Completed parts in shift" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i id="partsCompletedBar"></i></div>
         </div>
         <div class="stat-card strikes-card">
           <span class="stat-label">MIS-SORTS</span>
@@ -213,6 +214,10 @@
         </div>
 
         <aside class="work-sidebar">
+          <section class="tutorial-panel" id="tutorialPanel" aria-live="polite" hidden>
+            <div class="tutorial-heading"><span>THE BLACKSMITH APPRENTICE</span><strong id="tutorialStep">STEP 1 / 4</strong></div>
+            <p id="tutorialInstruction">Node A sets the left jaw. Move it right to the part's left edge by dragging, or press A then →.</p>
+          </section>
           <section class="spec-panel">
             <div class="section-heading">
               <span class="section-index">01</span>

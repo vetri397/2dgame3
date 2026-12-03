@@ -27,12 +27,41 @@
     irregular: ["#675f53", "#c0aa82", "#68675d", "#a18a69", "#49483f"]
   };
   const LEVELS = [
-    { tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
-    { tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
-    { tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
-    { tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
-    { tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
+    {
+      name: "THE BLACKSMITH APPRENTICE",
+      difficulty: "EASY",
+      tolerance: 0.5,
+      accuracy: 0.4,
+      quota: 4,
+      seconds: 120,
+      hazards: false,
+      staticWorkshop: true,
+      partTypes: ["rod", "strip"],
+      waterBase: 18
+    },
+    { name: "QUENCHWORKS", difficulty: "STEADY", tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
+    { name: "HAMMER GALLERY", difficulty: "DEMANDING", tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
+    { name: "DROWNED FOUNDRY", difficulty: "SEVERE", tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
+    { name: "THE DEEP HEARTH", difficulty: "MASTERWORK", tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
   ];
+  const TUTORIAL_INSTRUCTIONS = {
+    nodeA: {
+      step: "STEP 1 / 4",
+      message: "This vernier caliper measures exact width with two independent jaws. Node A sets the left edge; move it right to the part by dragging, or press A then →."
+    },
+    nodeB: {
+      step: "STEP 2 / 4",
+      message: "Node B sets the right jaw. Move it left to the far edge by dragging, or press B then ←."
+    },
+    measure: {
+      step: "STEP 3 / 4",
+      message: "The span between A and B is the measured width. Align both tips, then press SPACE / MEASURE and compare the reading with the acceptable range."
+    },
+    sort: {
+      step: "STEP 4 / 4",
+      message: "ACCEPT a measured width inside the range; REJECT one outside it. Correctly sort all {quota} parts to complete this Easy shift."
+    }
+  };
   const PART_TYPES = [
     { id: "rod", name: "SMALL IRON ROD", minimumTarget: 9, maximumTarget: 13 },
     { id: "plate", name: "METAL PLATE", minimumTarget: 14, maximumTarget: 20 },
@@ -118,6 +147,7 @@
   const ctx = canvas.getContext("2d");
   const ui = {
     level: $("#levelValue"),
+    levelName: $("#levelName"),
     progress: $("#levelProgress"),
     timer: $("#timerValue"),
     score: $("#scoreValue"),
@@ -185,7 +215,10 @@
     volume: $("#volumeSetting"),
     volumeValue: $("#volumeValue"),
     motion: $("#motionSetting"),
-    contrast: $("#contrastSetting")
+    contrast: $("#contrastSetting"),
+    tutorialPanel: $("#tutorialPanel"),
+    tutorialStep: $("#tutorialStep"),
+    tutorialInstruction: $("#tutorialInstruction")
   };
 
   const formatMm = (value) => Number(value).toFixed(1);
@@ -253,7 +286,10 @@
 
   class PartFactory {
     static create(level) {
-      const type = PART_TYPES[Math.floor(Math.random() * PART_TYPES.length)];
+      const availableTypes = level.partTypes
+        ? PART_TYPES.filter((partType) => level.partTypes.includes(partType.id))
+        : PART_TYPES;
+      const type = availableTypes[Math.floor(Math.random() * availableTypes.length)];
       const targetWidth = roundedTenth(randomBetween(type.minimumTarget, type.maximumTarget));
       const tolerance = level.tolerance;
       const minimumWidth = targetWidth - tolerance;
@@ -348,6 +384,7 @@
       this.sorting = null;
       this.partArrival = null;
       this.impactEffects = [];
+      this.tutorial = null;
       this.partDelivered = false;
       this.zonePulse = null;
       this.part = PartFactory.create(this.level);
@@ -485,7 +522,7 @@
 
       document.querySelectorAll("[data-adjust]").forEach((button) => {
         button.addEventListener("click", () => {
-          this.caliper.adjust(Number(button.dataset.adjust));
+          this.adjustSelectedNode(Number(button.dataset.adjust));
           this.refreshUI();
         });
       });
@@ -514,13 +551,17 @@
         this.caliper.selectNode(node.id);
         this.dragOffsetX = point.x - node.x;
         canvas.setPointerCapture(event.pointerId);
+        const previousPosition = node.id === "A" ? this.caliper.nodeA : this.caliper.nodeB;
         this.caliper.setNode(node.id, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
+        this.noteTutorialAdjustment(node.id, previousPosition);
         this.refreshUI();
       });
       canvas.addEventListener("pointermove", (event) => {
         if (!this.draggingNode) return;
         const point = this.canvasPoint(event);
+        const previousPosition = this.draggingNode === "A" ? this.caliper.nodeA : this.caliper.nodeB;
         this.caliper.setNode(this.draggingNode, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
+        this.noteTutorialAdjustment(this.draggingNode, previousPosition);
         this.refreshUI();
       });
       const releaseNodeDrag = () => {
@@ -551,8 +592,8 @@
         if (key === "enter" && this.caliper.measured) this.sort(true);
         if (key === "d") this.sort(false);
         if (key === "w") this.wipeGlass();
-        if (key === "arrowleft") this.caliper.adjust(event.shiftKey ? -0.5 : -0.1);
-        if (key === "arrowright") this.caliper.adjust(event.shiftKey ? 0.5 : 0.1);
+        if (key === "arrowleft") this.adjustSelectedNode(event.shiftKey ? -0.5 : -0.1);
+        if (key === "arrowright") this.adjustSelectedNode(event.shiftKey ? 0.5 : 0.1);
         this.refreshUI();
       });
     }
@@ -681,6 +722,9 @@
       this.sorting = null;
       this.partArrival = null;
       this.impactEffects = [];
+      this.tutorial = this.levelIndex === 0
+        ? { stage: "nodeA", nodesMoved: { A: false, B: false } }
+        : null;
       this.partDelivered = false;
       this.zonePulse = null;
       this.waterLevel = this.level.waterBase;
@@ -691,8 +735,45 @@
       this.draftNudgeAt = 0;
       this.part = PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth);
+      if (this.tutorial) {
+        this.caliper.nodeA = PART_START_MM - 1;
+        this.caliper.nodeB = PART_START_MM + this.part.targetWidth + 1;
+        this.caliper.selectNode("A");
+      }
       this.beginPartEntry();
       this.flash = null;
+    }
+
+    noteTutorialAdjustment(node, previousPosition) {
+      if (!this.tutorial || this.tutorial.stage === "sort") return;
+      const currentPosition = node === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+      if (Math.abs(currentPosition - previousPosition) < 0.001) return;
+      this.tutorial.nodesMoved[node] = true;
+      if (this.tutorial.stage === "nodeA" && node === "A") {
+        this.tutorial.stage = "nodeB";
+      }
+      if (this.tutorial.nodesMoved.A && this.tutorial.nodesMoved.B) {
+        this.tutorial.stage = "measure";
+      }
+    }
+
+    adjustSelectedNode(amount) {
+      const node = this.caliper.selectedNode;
+      const previousPosition = node === "A" ? this.caliper.nodeA : this.caliper.nodeB;
+      this.caliper.adjust(amount);
+      this.noteTutorialAdjustment(node, previousPosition);
+    }
+
+    refreshTutorial() {
+      if (!this.tutorial) {
+        if (!ui.tutorialPanel.hidden) ui.tutorialPanel.hidden = true;
+        return;
+      }
+      const instructions = TUTORIAL_INSTRUCTIONS[this.tutorial.stage];
+      const message = instructions.message.replace("{quota}", String(this.level.quota));
+      if (ui.tutorialPanel.hidden) ui.tutorialPanel.hidden = false;
+      if (ui.tutorialStep.textContent !== instructions.step) ui.tutorialStep.textContent = instructions.step;
+      if (ui.tutorialInstruction.textContent !== message) ui.tutorialInstruction.textContent = message;
     }
 
     startLevel(index) {
@@ -709,12 +790,16 @@
 
     measure() {
       if (this.status !== "playing" || this.caliper.measured || this.partArrival) return;
+      if (this.tutorial && !["measure", "sort"].includes(this.tutorial.stage)) return;
       if (this.elapsed < this.fogUntil) {
         this.sound.play("click");
         this.flash = { text: "WIPE THE GLASS FIRST", color: "#91c5c6", until: this.elapsed + 1.4 };
         return;
       }
       this.caliper.measure();
+      if (this.tutorial && this.tutorial.stage === "measure") {
+        this.tutorial.stage = "sort";
+      }
       this.sound.play("measure");
       const metrics = this.getMeasurementMetrics();
       this.caliper.lastInsideSpec = this.isWithinTolerance(metrics.measuredWidth);
@@ -882,7 +967,7 @@
         if (arrival.progress >= 1) this.partArrival = null;
       }
 
-      if (!this.ambientMotion) {
+      if (!this.ambientMotion || this.level.staticWorkshop) {
         this.impactEffects.length = 0;
         return;
       }
@@ -1014,6 +1099,11 @@
     }
 
     updateHazards(dt) {
+      if (this.level.hazards === false) {
+        this.hazard = null;
+        this.fogUntil = 0;
+        return;
+      }
       if (!this.hazard && this.elapsed >= this.nextHazardAt - 2.4) {
         this.hazardNumber += 1;
         this.hazard = {
@@ -1067,7 +1157,8 @@
       }
       if (this.status !== "menu") {
         this.updateMechanicalAnimations(dt);
-        this.draw(this.ambientMotion ? timestamp / 1000 : 0);
+        const environmentTime = this.level.staticWorkshop || !this.ambientMotion ? 0 : timestamp / 1000;
+        this.draw(environmentTime);
       }
       requestAnimationFrame((time) => this.frame(time));
     }
@@ -1083,6 +1174,11 @@
           ui.overlayTitle.innerHTML = "MASTER OF THE<br><em>HEARTH</em>";
           ui.overlayMessage.textContent = `Every casting cleared the line. Your final score is ${this.score.toLocaleString()}. The caliper rests.`;
           ui.overlayButton.innerHTML = 'RUN IT AGAIN <span aria-hidden="true">↻</span>';
+        } else if (this.levelIndex === 0) {
+          ui.overlayKicker.textContent = "APPRENTICE SHIFT COMPLETE";
+          ui.overlayTitle.innerHTML = "APPRENTICE<br><em>APPROVED.</em>";
+          ui.overlayMessage.textContent = `You correctly sorted all ${this.level.quota} castings. The next workshop introduces tighter tolerances and active hearth conditions.`;
+          ui.overlayButton.innerHTML = 'NEXT SHIFT <span aria-hidden="true">→</span>';
         } else {
           ui.overlayKicker.textContent = `SHIFT ${String(this.levelIndex + 1).padStart(2, "0")} COMPLETE`;
           ui.overlayTitle.innerHTML = "GOOD WORK.<br><em>NEXT SHIFT.</em>";
@@ -1107,6 +1203,7 @@
       const accurateMeasurement = error <= this.level.accuracy;
       const inTargetBand = this.isWithinTolerance(this.caliper.gap);
       ui.level.innerHTML = `${String(levelNumber).padStart(2, "0")} <span>/ 05</span>`;
+      ui.levelName.textContent = this.level.name;
       ui.progress.innerHTML = LEVELS.map((_, index) => `<span class="${index < this.levelIndex ? "done" : index === this.levelIndex ? "current" : ""}"></span>`).join("");
       ui.progress.setAttribute("aria-valuenow", String(this.levelIndex));
       ui.timer.textContent = this.formatTime(this.remaining);
@@ -1206,15 +1303,19 @@
       const waterSurge = this.hazard && this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt;
       ui.waterLevelStatus.textContent = waterSurge
         ? "SURGE ACTIVE"
-        : waterLevel > this.level.waterBase + 3
-          ? "LEVEL RECEDING"
-          : waterLevel >= 70
-            ? "CHANNELS HIGH"
-            : "CHANNELS STEADY";
-      ui.measure.disabled = this.status !== "playing" || this.caliper.measured || Boolean(this.partArrival);
+        : this.level.hazards === false
+          ? "STATIC · NO SURGES"
+          : waterLevel > this.level.waterBase + 3
+            ? "LEVEL RECEDING"
+            : waterLevel >= 70
+              ? "CHANNELS HIGH"
+              : "CHANNELS STEADY";
+      const tutorialReady = !this.tutorial || ["measure", "sort"].includes(this.tutorial.stage);
+      ui.measure.disabled = this.status !== "playing" || this.caliper.measured || Boolean(this.partArrival) || !tutorialReady;
       ui.accept.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.reject.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.wipe.disabled = this.status !== "playing" || this.elapsed >= this.fogUntil;
+      ui.wipe.hidden = this.level.hazards === false;
 
       if (this.caliper.measured) {
         ui.reading.innerHTML = `${formatMm(this.caliper.reading)}<small> mm</small>`;
@@ -1241,11 +1342,19 @@
         ui.hint.textContent = "Align Nodes A and B with the part edges.";
         ui.measurementDifference.textContent = `${signedError(difference)} mm`;
       }
+      this.refreshTutorial();
       this.refreshHazard();
     }
 
     refreshHazard() {
       ui.hazard.className = "hazard-status";
+      if (this.level.hazards === false) {
+        ui.hazardIcon.textContent = "✓";
+        ui.hazardTitle.textContent = "APPRENTICE TRAINING";
+        ui.hazardMessage.textContent = "No charcoal drafts or rising water hazards.";
+        ui.hazardCountdown.textContent = "OFF";
+        return;
+      }
       if (!this.hazard) {
         ui.hazardIcon.textContent = "⌁";
         ui.hazardTitle.textContent = "CALM AIR";
@@ -1975,7 +2084,9 @@
     drawSceneLabels() {
       ctx.fillStyle = "#b17a50";
       ctx.font = "8px 'Cascadia Mono', Consolas, monospace";
-      ctx.fillText(`WORKSHOP / ${this.getWorkshopLayout().name}`, 516, 33);
+      ctx.fillText(`LEVEL 0${this.levelIndex + 1} / ${this.level.name}`, 516, 33);
+      ctx.fillStyle = "#73766d";
+      ctx.fillText(`WORKSHOP / ${this.getWorkshopLayout().name}`, 516, 51);
       ctx.fillStyle = "#929187";
       ctx.font = "9px 'DM Mono', monospace";
       ctx.fillText("MEASURE & SORT", 31, 33);
@@ -2056,7 +2167,7 @@
     }
 
     drawMetalImpacts() {
-      if (!this.impactEffects.length || !this.ambientMotion) return;
+      if (!this.impactEffects.length || !this.ambientMotion || this.level.staticWorkshop) return;
       ctx.save();
       for (const effect of this.impactEffects) {
         const progress = effect.age / effect.duration;
