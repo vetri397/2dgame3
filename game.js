@@ -11,6 +11,11 @@
   const PART_START_MM = 7;
   const MAX_MISTAKES = 3;
   const SORT_PENALTY = 50;
+  const SORTING_DURATION = 0.65;
+  const SORTING_ZONES = {
+    accepted: { x: 24, y: 402, width: 164, height: 48, label: "ACCEPTED PARTS", color: "#939589" },
+    rejected: { x: 772, y: 402, width: 164, height: 48, label: "REJECTED PARTS", color: "#939589" }
+  };
   const LEVELS = [
     { tolerance: 0.5, accuracy: 0.32, quota: 6, seconds: 75, hazardInterval: 13, waterBase: 18 },
     { tolerance: 0.4, accuracy: 0.27, quota: 7, seconds: 72, hazardInterval: 11.5, waterBase: 28 },
@@ -328,6 +333,11 @@
       this.goodParts = 0;
       this.mistakes = 0;
       this.combo = 0;
+      this.acceptedParts = 0;
+      this.rejectedParts = 0;
+      this.sorting = null;
+      this.partDelivered = false;
+      this.zonePulse = null;
       this.part = PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth);
       this.elapsed = 0;
@@ -637,7 +647,7 @@
     }
 
     resetMeasurement() {
-      if (this.status !== "playing") return;
+      if (this.status !== "playing" || this.sorting) return;
       this.caliper.reset(this.part.targetWidth);
       this.draggingNode = null;
       this.dragOffsetX = 0;
@@ -653,6 +663,11 @@
       this.dragOffsetX = 0;
       this.elapsed = 0;
       this.remaining = this.level.seconds;
+      this.acceptedParts = 0;
+      this.rejectedParts = 0;
+      this.sorting = null;
+      this.partDelivered = false;
+      this.zonePulse = null;
       this.waterLevel = this.level.waterBase;
       this.hazard = null;
       this.nextHazardAt = 8;
@@ -688,6 +703,13 @@
       const metrics = this.getMeasurementMetrics();
       this.caliper.lastInsideSpec = this.isWithinTolerance(metrics.measuredWidth);
       this.caliper.lastAccurate = metrics.error <= this.level.accuracy;
+      if (!this.caliper.lastAccurate || this.caliper.lastInsideSpec !== this.part.withinSpec) {
+        this.flash = {
+          text: this.caliper.lastAccurate ? "CHECK TOLERANCE EDGE" : "MEASUREMENT WARNING - REALIGN",
+          color: "#e5c565",
+          until: this.elapsed + 1.5
+        };
+      }
       this.refreshUI();
     }
 
@@ -712,18 +734,136 @@
     }
 
     sort(accept) {
-      if (this.status !== "playing" || !this.caliper.measured) return;
+      if (this.status !== "playing" || !this.caliper.measured || this.sorting) return;
       const measuredWithinTolerance = this.isWithinTolerance(this.caliper.reading);
       const correctDecision = this.caliper.lastAccurate
         && measuredWithinTolerance === this.part.withinSpec
         && accept === measuredWithinTolerance;
-      if (correctDecision) {
+      const zoneId = accept ? "accepted" : "rejected";
+      const zone = SORTING_ZONES[zoneId];
+      const part = this.part;
+      const measurementWarning = !this.caliper.lastAccurate
+        || measuredWithinTolerance !== this.part.withinSpec;
+      const width = part.exactWidth * PIXELS_PER_MM;
+      const shape = this.getPartShape(part);
+      const targetScale = Math.min(0.46, (zone.width - 12) / width, (zone.height - 12) / shape.height);
+      const startCenterX = ANCHOR_X + PART_START_MM * PIXELS_PER_MM + width / 2;
+      const startCenterY = 299 + shape.top + shape.height / 2;
+      const targetCenterX = zone.x + zone.width / 2;
+      const targetCenterY = zone.y + zone.height / 2;
+      const targetBounds = this.getPartCollisionBounds(part, targetCenterX, targetCenterY, targetScale);
+      if (!this.isAabbInside(targetBounds, zone)) {
+        console.error(`The ${part.typeName} does not fit in the ${zone.label.toLowerCase()} zone.`);
+        this.flash = { text: "SORT ZONE SIZE ERROR", color: "#e5c565", until: this.elapsed + 1.5 };
+        return;
+      }
+
+      this.sound.play("click");
+      this.sorting = {
+        part,
+        zoneId,
+        accept,
+        correctDecision,
+        measurementWarning,
+        measurementAccurate: this.caliper.lastAccurate,
+        measuredWithinTolerance,
+        progress: 0,
+        centerX: startCenterX,
+        centerY: startCenterY,
+        startCenterX,
+        startCenterY,
+        targetCenterX,
+        targetCenterY,
+        scale: 1,
+        targetScale
+      };
+      this.flash = {
+        text: correctDecision
+          ? `ROUTING TO ${zone.label}`
+          : measurementWarning
+            ? "CHECK MEASUREMENT - ROUTING"
+            : "SORTING DECISION INCORRECT",
+        color: correctDecision ? "#a9bd7d" : measurementWarning ? "#e5c565" : "#df7c65",
+        until: this.elapsed + SORTING_DURATION
+      };
+      this.refreshUI();
+    }
+
+    getPartShape(part) {
+      if (part.type === "rod") return { top: 21, height: 26 };
+      if (part.type === "strip") return { top: 24, height: 25 };
+      if (part.type === "irregular") return { top: 4, height: 60 };
+      return { top: 1, height: 66 };
+    }
+
+    getPartCollisionBounds(part, centerX, centerY, scale) {
+      const shape = this.getPartShape(part);
+      const width = part.exactWidth * PIXELS_PER_MM * scale;
+      const height = shape.height * scale;
+      return {
+        left: centerX - width / 2,
+        top: centerY - height / 2,
+        width,
+        height
+      };
+    }
+
+    isAabbInside(bounds, zone) {
+      return bounds.left >= zone.x
+        && bounds.top >= zone.y
+        && bounds.left + bounds.width <= zone.x + zone.width
+        && bounds.top + bounds.height <= zone.y + zone.height;
+    }
+
+    intersectsAabb(bounds, zone) {
+      return bounds.left < zone.x + zone.width
+        && bounds.left + bounds.width > zone.x
+        && bounds.top < zone.y + zone.height
+        && bounds.top + bounds.height > zone.y;
+    }
+
+    updateSorting(dt) {
+      if (!this.sorting) return;
+      const sorting = this.sorting;
+      sorting.progress = clamp(sorting.progress + dt / SORTING_DURATION, 0, 1);
+      const eased = 1 - (1 - sorting.progress) ** 3;
+      sorting.centerX = sorting.startCenterX + (sorting.targetCenterX - sorting.startCenterX) * eased;
+      sorting.centerY = sorting.startCenterY + (sorting.targetCenterY - sorting.startCenterY) * eased;
+      sorting.scale = 1 + (sorting.targetScale - 1) * eased;
+      const bounds = this.getPartCollisionBounds(sorting.part, sorting.centerX, sorting.centerY, sorting.scale);
+      const zone = SORTING_ZONES[sorting.zoneId];
+      const colliding = this.intersectsAabb(bounds, zone);
+      const deposited = colliding && this.isAabbInside(bounds, zone);
+      if (deposited) {
+        this.completeSorting();
+      } else if (sorting.progress >= 1) {
+        console.error(`The ${sorting.part.typeName} missed the ${zone.label.toLowerCase()} zone.`);
+        this.sorting = null;
+        this.flash = { text: "SORT ZONE MISS - TRY AGAIN", color: "#e5c565", until: this.elapsed + 1.5 };
+        this.refreshUI();
+      }
+    }
+
+    completeSorting() {
+      const sorting = this.sorting;
+      if (!sorting) return;
+      this.sorting = null;
+      this.partDelivered = true;
+      this.zonePulse = {
+        zoneId: sorting.zoneId,
+        correct: sorting.correctDecision,
+        until: this.elapsed + 1.2
+      };
+      if (sorting.accept) this.acceptedParts += 1;
+      else this.rejectedParts += 1;
+
+      if (sorting.correctDecision) {
         this.sound.play("success");
         this.combo += 1;
         const points = 100 + Math.min(this.combo - 1, 10) * 15;
         this.score += points;
         this.goodParts += 1;
-        this.flash = { text: `ON SPEC  +${points}`, color: "#b5c486", until: this.elapsed + 1.1 };
+        this.flash = { text: `SORTED CORRECTLY  +${points}`, color: "#b5c486", until: this.elapsed + 1.1 };
         if (this.goodParts >= this.level.quota) {
           this.status = "levelClear";
           this.showOverlay();
@@ -735,11 +875,11 @@
         this.mistakes += 1;
         this.combo = 0;
         this.score -= SORT_PENALTY;
-        const feedback = !this.caliper.lastAccurate
+        const feedback = !sorting.measurementAccurate
           ? "INACCURATE - REALIGN"
-          : measuredWithinTolerance !== this.part.withinSpec
+          : sorting.measuredWithinTolerance !== this.part.withinSpec
             ? "TOLERANCE EDGE - REALIGN"
-            : measuredWithinTolerance
+            : sorting.measuredWithinTolerance
               ? "IN BAND: ACCEPT"
               : "OUT OF BAND: REJECT";
         this.flash = {
@@ -760,6 +900,7 @@
     nextPart() {
       this.part = PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth);
+      this.partDelivered = false;
     }
 
     wipeGlass() {
@@ -808,10 +949,14 @@
       this.lastFrame = timestamp;
       if (this.status === "playing") {
         this.elapsed += dt;
-        this.remaining = Math.max(0, this.remaining - dt);
         this.updateHazards(dt);
         this.updateWaterLevel(dt);
-        if (this.remaining <= 0) {
+        if (this.sorting) {
+          this.updateSorting(dt);
+        } else {
+          this.remaining = Math.max(0, this.remaining - dt);
+        }
+        if (this.status === "playing" && !this.sorting && this.remaining <= 0) {
           this.status = "gameOver";
           this.showOverlay();
         }
@@ -909,7 +1054,16 @@
       ui.accuracyTrack.classList.toggle("is-poor", !readingObscured && !accurateMeasurement);
 
       ui.caliperStatusIndicator.className = "caliper-status-row";
-      if (this.caliper.measured) {
+      if (this.sorting) {
+        const zone = SORTING_ZONES[this.sorting.zoneId];
+        ui.caliperStatusValue.textContent = `ROUTING TO ${this.sorting.zoneId.toUpperCase()}`;
+        ui.caliperStatusDetail.textContent = `${zone.label} zone collision check in progress.`;
+        ui.caliperStatusIndicator.classList.add(this.sorting.correctDecision
+          ? "is-ready"
+          : this.sorting.measurementWarning
+            ? "is-warning"
+            : "is-error");
+      } else if (this.caliper.measured) {
         ui.caliperStatusValue.textContent = !this.caliper.lastAccurate
           ? "LOCKED · MISALIGNED"
           : classificationMatches
@@ -952,8 +1106,8 @@
             ? "CHANNELS HIGH"
             : "CHANNELS STEADY";
       ui.measure.disabled = this.status !== "playing" || this.caliper.measured;
-      ui.accept.disabled = this.status !== "playing" || !this.caliper.measured;
-      ui.reject.disabled = this.status !== "playing" || !this.caliper.measured;
+      ui.accept.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
+      ui.reject.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.wipe.disabled = this.status !== "playing" || this.elapsed >= this.fogUntil;
 
       if (this.caliper.measured) {
@@ -1017,6 +1171,7 @@
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
       this.drawBackground(time);
       this.drawWorkshop(time);
+      this.drawSortingZones();
       this.drawAtmosphere(time);
       this.drawSceneLabels();
       this.drawPart(time);
@@ -1688,22 +1843,79 @@
       ctx.lineTo(ANCHOR_X, 371);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
 
-      ctx.fillStyle = "#6e7167";
-      ctx.font = "8px 'DM Mono', monospace";
-      ctx.fillText("ACCEPT", 34, 343);
-      ctx.fillStyle = "#a3ad80";
-      ctx.fillRect(80, 337, 82, 2);
-      ctx.fillStyle = "#6e7167";
-      ctx.fillText("REJECT", 34, 358);
-      ctx.fillStyle = "#bf6a53";
-      ctx.fillRect(80, 352, 82, 2);
+    drawSortingZones() {
+      for (const zoneId of ["accepted", "rejected"]) {
+        const zone = SORTING_ZONES[zoneId];
+        const sortingHere = this.sorting && this.sorting.zoneId === zoneId;
+        const pulseHere = this.zonePulse && this.zonePulse.zoneId === zoneId && this.elapsed < this.zonePulse.until;
+        const highlighted = Boolean(sortingHere || pulseHere);
+        const color = sortingHere
+          ? this.sorting.correctDecision
+            ? "#a9bd7d"
+            : this.sorting.measurementWarning
+              ? "#e5c565"
+              : "#df7c65"
+          : pulseHere
+            ? this.zonePulse.correct ? "#a9bd7d" : "#df7c65"
+            : zone.color;
+        const count = zoneId === "accepted" ? this.acceptedParts : this.rejectedParts;
+
+        ctx.fillStyle = highlighted ? "rgba(20, 24, 21, .94)" : "rgba(20, 23, 21, .82)";
+        ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = highlighted ? 2 : 1;
+        ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
+        ctx.fillStyle = color;
+        ctx.fillRect(zone.x + 1, zone.y + 1, zone.width - 2, 3);
+
+        ctx.beginPath();
+        ctx.moveTo(zone.x + 5, zone.y + 18);
+        ctx.lineTo(zone.x + zone.width - 5, zone.y + 18);
+        ctx.lineTo(zone.x + zone.width - 16, zone.y + zone.height - 4);
+        ctx.lineTo(zone.x + 16, zone.y + zone.height - 4);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(94, 103, 91, .24)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(180, 184, 164, .38)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        for (let slat = 1; slat <= 5; slat += 1) {
+          const slatX = zone.x + slat * zone.width / 6;
+          ctx.beginPath();
+          ctx.moveTo(slatX, zone.y + 20);
+          ctx.lineTo(slatX, zone.y + zone.height - 6);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = color;
+        ctx.font = "7px 'DM Mono', monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(zone.label, zone.x + 8, zone.y + 13);
+        ctx.textAlign = "right";
+        ctx.fillText(String(count).padStart(2, "0"), zone.x + zone.width - 8, zone.y + 13);
+        ctx.textAlign = "left";
+      }
     }
 
     drawPart(time) {
+      if (this.partDelivered && !this.sorting) return;
+      const animation = this.sorting && this.sorting.part === this.part ? this.sorting : null;
       const actualWidth = this.part.exactWidth * PIXELS_PER_MM;
       const x = ANCHOR_X + PART_START_MM * PIXELS_PER_MM;
       const y = 299;
+      const shape = this.getPartShape(this.part);
+      if (animation) {
+        const baseCenterX = x + actualWidth / 2;
+        const baseCenterY = y + shape.top + shape.height / 2;
+        ctx.save();
+        ctx.translate(
+          animation.centerX - baseCenterX * animation.scale,
+          animation.centerY - baseCenterY * animation.scale
+        );
+        ctx.scale(animation.scale, animation.scale);
+      }
       const breath = Math.sin(time * 4) * 0.025 + 0.975;
       const metal = ctx.createLinearGradient(x, y, x + actualWidth, y + 66);
       const palettes = {
@@ -1821,6 +2033,7 @@
       ctx.textAlign = "center";
       ctx.fillText(this.part.typeName, x + actualWidth / 2, 268);
       ctx.textAlign = "left";
+      if (animation) ctx.restore();
     }
 
     drawCaliper() {
