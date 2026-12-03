@@ -4,7 +4,7 @@
   const WIDTH = 960;
   const HEIGHT = 520;
   const ANCHOR_X = 328;
-  const PIXELS_PER_MM = 10;
+  const PIXELS_PER_MM = 11;
   const MIN_JAW = 6;
   const MAX_JAW = 29;
   const MAX_MISTAKES = 3;
@@ -282,6 +282,7 @@
       this.draftNudgeAt = 0;
       this.lastFrame = 0;
       this.draggingJaw = false;
+      this.dragOffsetX = 0;
       this.flash = null;
       this.sound = new SoundEngine();
       this.ambientMotion = true;
@@ -412,21 +413,23 @@
         if (this.status !== "playing" || this.caliper.measured) return;
         const point = this.canvasPoint(event);
         const jawX = ANCHOR_X + this.caliper.gap * PIXELS_PER_MM + 5;
-        if (Math.abs(point.x - jawX) < 37 && point.y > 156 && point.y < 410) {
+        if (Math.abs(point.x - jawX) < 37 && point.y > 180 && point.y < 432) {
           this.draggingJaw = true;
+          this.dragOffsetX = point.x - jawX;
           canvas.setPointerCapture(event.pointerId);
-          this.caliper.setGap((point.x - ANCHOR_X - 5) / PIXELS_PER_MM);
+          this.caliper.setGap((point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
           this.refreshUI();
         }
       });
       canvas.addEventListener("pointermove", (event) => {
         if (!this.draggingJaw) return;
         const point = this.canvasPoint(event);
-        this.caliper.setGap((point.x - ANCHOR_X - 5) / PIXELS_PER_MM);
+        this.caliper.setGap((point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
         this.refreshUI();
       });
-      canvas.addEventListener("pointerup", () => { this.draggingJaw = false; });
-      canvas.addEventListener("pointercancel", () => { this.draggingJaw = false; });
+      canvas.addEventListener("pointerup", () => { this.draggingJaw = false; this.dragOffsetX = 0; });
+      canvas.addEventListener("pointercancel", () => { this.draggingJaw = false; this.dragOffsetX = 0; });
+      canvas.addEventListener("lostpointercapture", () => { this.draggingJaw = false; this.dragOffsetX = 0; });
 
       window.addEventListener("keydown", (event) => {
         if (this.status === "menu") return;
@@ -1601,101 +1604,209 @@
       const movingX = ANCHOR_X + this.caliper.gap * PIXELS_PER_MM;
       const jawY = 218;
       const baseY = 384;
-      const endX = ANCHOR_X + MAX_JAW * PIXELS_PER_MM + 55;
-      ctx.fillStyle = "#292d2c";
-      ctx.fillRect(ANCHOR_X - 20, baseY, endX - ANCHOR_X + 40, 13);
-      const rail = ctx.createLinearGradient(0, baseY, 0, baseY + 13);
-      rail.addColorStop(0, "#858981");
-      rail.addColorStop(0.3, "#4e5552");
-      rail.addColorStop(1, "#252927");
+      const scaleEndMm = MAX_JAW + 9;
+      const endX = ANCHOR_X + scaleEndMm * PIXELS_PER_MM + 24;
+      const rail = ctx.createLinearGradient(0, baseY, 0, baseY + 16);
+      rail.addColorStop(0, "#777e78");
+      rail.addColorStop(0.16, "#bdc0b4");
+      rail.addColorStop(0.32, "#777d77");
+      rail.addColorStop(0.72, "#414743");
+      rail.addColorStop(1, "#252a28");
+      ctx.fillStyle = "#161a18";
+      ctx.fillRect(ANCHOR_X - 23, baseY + 3, endX - ANCHOR_X + 48, 17);
       ctx.fillStyle = rail;
-      ctx.fillRect(ANCHOR_X - 16, baseY, endX - ANCHOR_X + 32, 9);
-      ctx.fillStyle = "#282c2a";
-      ctx.fillRect(ANCHOR_X - 4, 370, movingX - ANCHOR_X + 22, 16);
-      ctx.fillStyle = "#a9ada3";
-      ctx.fillRect(ANCHOR_X - 1, 382, movingX - ANCHOR_X + 19, 3);
+      ctx.fillRect(ANCHOR_X - 19, baseY, endX - ANCHOR_X + 38, 15);
+      ctx.fillStyle = "rgba(235, 238, 222, .58)";
+      ctx.fillRect(ANCHOR_X - 17, baseY + 1, endX - ANCHOR_X + 34, 1);
+      ctx.fillStyle = "rgba(18, 22, 20, .58)";
+      ctx.fillRect(ANCHOR_X - 17, baseY + 13, endX - ANCHOR_X + 34, 2);
 
-      ctx.strokeStyle = "#bab9a9";
+      ctx.strokeStyle = "#2d322f";
       ctx.lineWidth = 1;
-      for (let mm = 0; mm <= MAX_JAW; mm += 1) {
+      for (let subdivision = 0; subdivision <= scaleEndMm * 2; subdivision += 1) {
+        const mm = subdivision / 2;
         const x = ANCHOR_X + mm * PIXELS_PER_MM;
+        const major = subdivision % 10 === 0;
+        const wholeMillimeter = subdivision % 2 === 0;
+        const tickLength = major ? 18 : wholeMillimeter ? 11 : 6;
         ctx.beginPath();
-        ctx.moveTo(x, 384);
-        ctx.lineTo(x, mm % 5 === 0 ? 371 : 377);
+        ctx.moveTo(x, baseY - 1);
+        ctx.lineTo(x, baseY - tickLength);
         ctx.stroke();
-        if (mm % 5 === 0) {
-          ctx.fillStyle = "#c5c0ae";
-          ctx.font = "8px 'DM Mono', monospace";
+        if (major) {
+          ctx.fillStyle = "#343a36";
+          ctx.font = "7px 'DM Mono', monospace";
           ctx.textAlign = "center";
-          ctx.fillText(String(mm), x, 367);
+          ctx.fillText(String(mm), x, 368);
         }
       }
       ctx.textAlign = "left";
+      ctx.fillStyle = "#353b37";
+      ctx.font = "7px 'DM Mono', monospace";
+      ctx.fillText("mm", endX + 4, 380);
+
+      const carriage = ctx.createLinearGradient(movingX - 14, 0, movingX + 98, 0);
+      carriage.addColorStop(0, "#454b47");
+      carriage.addColorStop(0.16, "#a2a79c");
+      carriage.addColorStop(0.3, "#656c66");
+      carriage.addColorStop(0.72, "#454b47");
+      carriage.addColorStop(1, "#282e2b");
+      ctx.fillStyle = "#171b19";
+      ctx.fillRect(movingX - 15, 390, 115, 34);
+      ctx.fillStyle = carriage;
+      ctx.fillRect(movingX - 13, 389, 111, 30);
+      ctx.strokeStyle = "#c6c7b9";
+      ctx.strokeRect(movingX - 13, 389, 111, 30);
+      ctx.fillStyle = "#282e2b";
+      ctx.fillRect(movingX - 8, 392, 100, 23);
+      ctx.fillStyle = "rgba(228, 228, 210, .4)";
+      ctx.fillRect(movingX - 8, 392, 100, 1);
+      ctx.strokeStyle = "#b9bbae";
+      ctx.lineWidth = 1;
+      for (let division = 0; division <= 10; division += 1) {
+        const x = movingX + division * (PIXELS_PER_MM * 0.9);
+        const major = division % 2 === 0;
+        ctx.beginPath();
+        ctx.moveTo(x, 394);
+        ctx.lineTo(x, major ? 406 : 401);
+        ctx.stroke();
+        if (major) {
+          ctx.fillStyle = "#d1cdbb";
+          ctx.font = "6px 'DM Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(String(division), x, 414);
+        }
+      }
+      const vernierDivision = Math.round((this.caliper.gap - Math.floor(this.caliper.gap)) * 10) % 10;
+      const alignedX = movingX + vernierDivision * (PIXELS_PER_MM * 0.9);
+      ctx.fillStyle = "#f0b879";
+      ctx.beginPath();
+      ctx.arc(alignedX, 396, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#c2a47e";
+      ctx.font = "6px 'DM Mono', monospace";
+      ctx.textAlign = "right";
+      ctx.fillText("0.1 mm VERNIER", movingX + 92, 430);
+      ctx.textAlign = "left";
 
       this.drawJaw(ANCHOR_X, jawY, false, "FIXED");
-      this.drawJaw(movingX, jawY, true, "MOVE");
+      this.drawJaw(movingX, jawY, true, "SLIDE");
+
       const jawGap = this.caliper.gap - this.part.width;
       const contact = Math.abs(jawGap) <= this.level.accuracy;
       ctx.fillStyle = contact ? "#a4b67b" : "#d5885e";
       ctx.font = "8px 'DM Mono', monospace";
       ctx.textAlign = "center";
-      ctx.fillText(this.caliper.measured ? "LOCKED" : contact ? "CONTACT" : jawGap > 0 ? "GAP" : "PINCH", movingX, 205);
+      ctx.fillText(this.caliper.measured ? "LOCKED" : contact ? "CONTACT" : jawGap > 0 ? "GAP" : "PINCH", movingX + 7, 211);
       ctx.textAlign = "left";
 
-      const displayX = 695;
-      ctx.fillStyle = "#303330";
-      ctx.fillRect(displayX, 330, 116, 52);
-      ctx.strokeStyle = "#5a5e54";
-      ctx.strokeRect(displayX, 330, 116, 52);
-      ctx.fillStyle = "#181d1b";
-      ctx.fillRect(displayX + 6, 337, 104, 35);
-      ctx.fillStyle = "#a5c59b";
-      ctx.font = "17px 'DM Mono', monospace";
-      ctx.textAlign = "right";
-      ctx.fillText(this.elapsed < this.fogUntil ? "----" : `${formatMm(this.caliper.reading ?? this.caliper.gap)}`, displayX + 101, 361);
+      ctx.strokeStyle = contact ? "#a9be82" : "#d5976d";
+      ctx.fillStyle = contact ? "#a9be82" : "#d5976d";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ANCHOR_X, 198);
+      ctx.lineTo(movingX, 198);
+      ctx.moveTo(ANCHOR_X, 195);
+      ctx.lineTo(ANCHOR_X, 216);
+      ctx.moveTo(movingX, 195);
+      ctx.lineTo(movingX, 216);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ANCHOR_X, 198);
+      ctx.lineTo(ANCHOR_X + 7, 194);
+      ctx.lineTo(ANCHOR_X + 7, 202);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(movingX, 198);
+      ctx.lineTo(movingX - 7, 194);
+      ctx.lineTo(movingX - 7, 202);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = "9px 'DM Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`${formatMm(this.caliper.reading ?? this.caliper.gap)} mm`, (ANCHOR_X + movingX) / 2, 187);
       ctx.textAlign = "left";
-      ctx.fillStyle = "#99a497";
-      ctx.font = "7px 'DM Mono', monospace";
-      ctx.fillText("mm", displayX + 101, 369);
-      ctx.fillStyle = "#6d7368";
-      ctx.font = "7px 'DM Mono', monospace";
-      ctx.fillText("VERNIER / Mk. IV", displayX + 7, 326);
+
+      const displayX = 805;
+      ctx.fillStyle = "#202522";
+      ctx.fillRect(displayX, 326, 132, 62);
+      ctx.strokeStyle = "#747e6f";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(displayX, 326, 132, 62);
+      ctx.fillStyle = "#131a16";
+      ctx.fillRect(displayX + 6, 338, 120, 35);
+      ctx.fillStyle = "#a8ba8d";
+      ctx.font = "6px 'DM Mono', monospace";
+      ctx.fillText(this.caliper.measured ? "MEASURE LOCKED" : "LIVE MEASUREMENT", displayX + 9, 334);
+      ctx.fillStyle = this.elapsed < this.fogUntil ? "#889087" : "#d9edbd";
+      ctx.font = "19px 'DM Mono', monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(this.elapsed < this.fogUntil ? "----" : `${formatMm(this.caliper.reading ?? this.caliper.gap)}`, displayX + 105, 361);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#95a28c";
+      ctx.font = "8px 'DM Mono', monospace";
+      ctx.fillText("mm", displayX + 109, 361);
+      ctx.fillStyle = "#74816f";
+      ctx.font = "6px 'DM Mono', monospace";
+      ctx.fillText("VERNIER CALIPER / Mk. IV", displayX + 8, 383);
     }
 
     drawJaw(x, y, moving, label) {
-      const color = moving ? "#c27b4f" : "#9ca197";
-      const shadow = moving ? "#704d38" : "#59605a";
-      const jawLeft = moving ? x : x - 10;
-      ctx.fillStyle = shadow;
-      ctx.fillRect(jawLeft + 2, y + 12, 12, 155);
-      ctx.fillStyle = color;
-      ctx.fillRect(jawLeft, y, 10, 161);
-      ctx.fillStyle = moving ? "#e1a071" : "#c3c6b8";
-      ctx.fillRect(jawLeft, y, 10, 5);
-      ctx.fillStyle = "#464b47";
-      ctx.fillRect(jawLeft - 3, y + 157, 21, 12);
-      ctx.fillStyle = "#b7b8ab";
-      ctx.fillRect(jawLeft - 3, y + 157, 21, 3);
-      ctx.strokeStyle = "#e0d6bf";
+      const jawLeft = moving ? x : x - 13;
+      const jawWidth = 13;
+      const metal = ctx.createLinearGradient(jawLeft, 0, jawLeft + jawWidth, 0);
+      metal.addColorStop(0, moving ? "#684735" : "#505752");
+      metal.addColorStop(0.18, moving ? "#d19a70" : "#d1d2c4");
+      metal.addColorStop(0.42, moving ? "#a96942" : "#929990");
+      metal.addColorStop(0.82, moving ? "#875438" : "#666e68");
+      metal.addColorStop(1, moving ? "#4c382c" : "#414743");
+      ctx.fillStyle = "rgba(0, 0, 0, .35)";
+      ctx.fillRect(jawLeft + 3, y + 11, jawWidth, 150);
+      ctx.fillStyle = metal;
+      ctx.fillRect(jawLeft, y + 3, jawWidth, 153);
+      ctx.fillStyle = moving ? "#e2b184" : "#e0dfd0";
+      ctx.fillRect(moving ? jawLeft : x - 1, y + 4, 2, 147);
+      ctx.fillStyle = "rgba(27, 30, 28, .58)";
+      ctx.fillRect(moving ? jawLeft + jawWidth - 2 : jawLeft, y + 7, 2, 140);
+      ctx.fillStyle = moving ? "#bd7b50" : "#8b928a";
+      ctx.fillRect(jawLeft - 3, y + 150, jawWidth + 6, 12);
+      ctx.fillStyle = moving ? "#e0a072" : "#c1c5b8";
+      ctx.fillRect(jawLeft - 2, y + 150, jawWidth + 4, 2);
+      ctx.strokeStyle = moving ? "#e6b486" : "#d2d3c4";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(x, y + 5);
-      ctx.lineTo(x, y + 18);
+      ctx.moveTo(jawLeft + 2, y + 13);
+      ctx.lineTo(jawLeft + jawWidth - 3, y + 13);
+      ctx.moveTo(jawLeft + 2, y + 145);
+      ctx.lineTo(jawLeft + jawWidth - 3, y + 145);
       ctx.stroke();
-      ctx.fillStyle = "#777b72";
-      ctx.font = "7px 'DM Mono', monospace";
+      for (const rivetY of [y + 22, y + 137]) {
+        ctx.fillStyle = "#353a37";
+        ctx.beginPath();
+        ctx.arc(jawLeft + jawWidth / 2, rivetY, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = moving ? "#e0b08a" : "#c3c6b9";
+        ctx.beginPath();
+        ctx.arc(jawLeft + jawWidth / 2 - 0.5, rivetY - 0.5, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = moving ? "#e5b181" : "#d0d0c2";
+      ctx.font = "6px 'DM Mono', monospace";
       ctx.textAlign = "center";
-      ctx.fillText(label, moving ? x + 5 : x - 5, 410);
+      ctx.fillText(label, moving ? x + 25 : x - 20, y + 25);
       ctx.textAlign = "left";
       if (moving) {
-        ctx.fillStyle = "#d28a5d";
+        ctx.fillStyle = "#efb47f";
         ctx.beginPath();
-        ctx.moveTo(x - 9, y - 5);
-        ctx.lineTo(x + 19, y - 5);
-        ctx.lineTo(x + 15, y + 3);
-        ctx.lineTo(x - 5, y + 3);
+        ctx.moveTo(x - 5, y - 7);
+        ctx.lineTo(x + 18, y - 7);
+        ctx.lineTo(x + 14, y + 2);
+        ctx.lineTo(x - 2, y + 2);
         ctx.closePath();
         ctx.fill();
+        ctx.fillStyle = "#4c3528";
+        ctx.fillRect(x + 2, y - 5, 9, 2);
       }
     }
 

@@ -199,7 +199,7 @@
 
       <section class="work-area" aria-label="Caliper workbench">
         <div class="canvas-wrap">
-          <canvas id="gameCanvas" width="960" height="520" aria-label="Foundry workbench. Drag the caliper's moving jaw to measure each part."></canvas>
+          <canvas id="gameCanvas" width="960" height="520" aria-label="Interactive vernier caliper on the foundry workbench. It has a fixed jaw, draggable movable jaw, main scale, 0.1 millimeter vernier scale, digital measurement indicator, and metal-part measuring area." aria-describedby="controlsHint"></canvas>
           <div class="game-overlay hidden" id="gameOverlay" aria-hidden="true">
             <div class="overlay-panel">
               <span class="overlay-kicker" id="overlayKicker">PRECISION FOUNDRY · EST. 1894</span>
@@ -295,7 +295,7 @@
               <span class="water-level-status" id="waterLevelStatus">CHANNELS STEADY</span>
             </div>
           </section>
-          <p class="controls-hint">DRAG THE MOVING JAW · ← → FINE ADJUST · SHIFT + ← → COARSE</p>
+          <p class="controls-hint" id="controlsHint">DRAG THE MOVING JAW · ← → FINE ADJUST · SHIFT + ← → COARSE</p>
         </aside>
       </section>
 
