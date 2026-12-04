@@ -366,6 +366,8 @@ kbd { padding: 2px 4px; border: 1px solid rgba(220, 220, 200, .2); color: #9a9b9
 .hazard-status.warning .hazard-icon, .hazard-status.warning .hazard-countdown { color: var(--ember-light); border-color: #785239; }
 .hazard-status.active.water .hazard-icon, .hazard-status.active.water .hazard-countdown { color: #82c1c6; border-color: #486c70; }
 .hazard-status.active.draft .hazard-icon, .hazard-status.active.draft .hazard-countdown { color: #ed8450; border-color: #75513b; }
+.hazard-status.charcoal.warning .hazard-icon { color: #f0bf68; border-color: #94643c; animation: pulse .7s infinite; }
+.hazard-status.active.charcoal .hazard-icon, .hazard-status.active.charcoal .hazard-countdown { color: #ff7650; border-color: #a94731; }
 .water-gauge { padding: 8px 13px 10px; border-top: 1px solid #383b35; background: #1c211f; }
 .water-gauge-heading { color: #8e9b98; }
 .water-gauge-heading strong { color: #8ec2c2; font: 10px var(--mono); }

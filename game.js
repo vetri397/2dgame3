@@ -58,7 +58,24 @@
       partTypes: ["plate", "bar", "irregular"]
     },
     { name: "HAMMER GALLERY", difficulty: "DEMANDING", tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
-    { name: "DROWNED FOUNDRY", difficulty: "SEVERE", tolerance: 0.3, accuracy: 0.2, quota: 9, seconds: 64, hazardInterval: 9.5, waterBase: 51 },
+    {
+      name: "CHARCOAL DANGER",
+      difficulty: "HARD",
+      tolerance: 0.16,
+      accuracy: 0.08,
+      quota: 10,
+      seconds: 54,
+      firstHazardAt: 5.2,
+      hazardInterval: 6.2,
+      waterBase: 24,
+      draftNudge: 0.38,
+      draftInterval: 0.3,
+      draftDuration: 3.2,
+      charcoalDrafts: true,
+      multiNode: true,
+      partEntryDuration: 0.28,
+      partTypes: ["plate", "bar", "irregular"]
+    },
     { name: "THE DEEP HEARTH", difficulty: "MASTERWORK", tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
   ];
   const TUTORIAL_INSTRUCTIONS = {
@@ -160,7 +177,7 @@
       featureX: 560
     },
     {
-      name: "DROWNED FOUNDRY",
+      name: "CHARCOAL DANGER",
       forge: { x: 704, y: 69, width: 211, height: 233 },
       bellows: { x: 83, y: 190, scale: 0.9 },
       anvil: { x: 174, y: 377, scale: 0.9 },
@@ -170,7 +187,7 @@
       platformY: 410,
       channelY: 447,
       channels: [{ x: 0, width: 330 }, { x: 644, width: 316 }],
-      feature: "pipes",
+      feature: "draftGate",
       featureX: 483
     },
     {
@@ -242,6 +259,7 @@
     caliperStatusValue: $("#caliperStatusValue"),
     caliperStatusDetail: $("#caliperStatusDetail"),
     waterLevelValue: $("#waterLevelValue"),
+    waterLevelLabel: $(".water-gauge-heading span"),
     waterLevelTrack: $("#waterLevelTrack"),
     waterLevelBar: $("#waterLevelBar"),
     waterLevelStatus: $("#waterLevelStatus"),
@@ -266,6 +284,8 @@
     controlsHint: $("#controlsHint"),
     levelTwoLockNote: $("#levelTwoLockNote"),
     levelTwoButton: $('[data-level="1"]'),
+    levelFourLockNote: $("#levelFourLockNote"),
+    levelFourButton: $('[data-level="3"]'),
     mainMenu: $("#mainMenu"),
     playButton: $("#playGameButton"),
     levelSelectButton: $("#levelSelectButton"),
@@ -566,11 +586,16 @@
     }
 
     refreshLevelSelection() {
-      const locked = this.highestUnlockedLevel < 2;
-      ui.levelTwoButton.disabled = locked;
-      ui.levelTwoButton.setAttribute("aria-disabled", String(locked));
-      ui.levelTwoButton.classList.toggle("is-locked", locked);
-      ui.levelTwoLockNote.hidden = !locked;
+      [
+        { button: ui.levelTwoButton, note: ui.levelTwoLockNote, requiredLevel: 2 },
+        { button: ui.levelFourButton, note: ui.levelFourLockNote, requiredLevel: 4 }
+      ].forEach(({ button, note, requiredLevel }) => {
+        const locked = this.highestUnlockedLevel < requiredLevel;
+        button.disabled = locked;
+        button.setAttribute("aria-disabled", String(locked));
+        button.classList.toggle("is-locked", locked);
+        note.hidden = !locked;
+      });
     }
 
     unlockLevel(levelNumber) {
@@ -1105,7 +1130,8 @@
     }
 
     beginRun(levelIndex) {
-      if (levelIndex === 1 && this.highestUnlockedLevel < 2) {
+      if ((levelIndex === 1 && this.highestUnlockedLevel < 2)
+        || (levelIndex === 3 && this.highestUnlockedLevel < 4)) {
         this.openDialog(ui.levelDialog);
         return;
       }
@@ -1274,9 +1300,13 @@
       if (!this.tutorial) {
         if (this.level.multiNode) {
           ui.tutorialPanel.hidden = false;
-          ui.tutorialHeading.textContent = "FOUR-POINT MEASUREMENT";
-          ui.tutorialStep.textContent = "DUAL WIDTH";
-          ui.tutorialInstruction.textContent = "Align A/B to the outer casting and C/D to its inset shoulder. Both measured spans must be accurate and correctly classified; select C/D or press C and D to switch jaws.";
+          ui.tutorialHeading.textContent = this.level.charcoalDrafts
+            ? "CHARCOAL DANGER · ADVANCED"
+            : "FOUR-POINT MEASUREMENT";
+          ui.tutorialStep.textContent = this.level.charcoalDrafts ? "DRAFT ZONES" : "DUAL WIDTH";
+          ui.tutorialInstruction.textContent = this.level.charcoalDrafts
+            ? "Align A/B to the outer width and C/D to the shoulder. When a hot zone appears, move its named node clear before the gust; safe readings remain possible outside the zone."
+            : "Align A/B to the outer casting and C/D to its inset shoulder. Both measured spans must be accurate and correctly classified; select C/D or press C and D to switch jaws.";
         } else if (!ui.tutorialPanel.hidden) {
           ui.tutorialPanel.hidden = true;
         }
@@ -1305,6 +1335,11 @@
     measure() {
       if (this.status !== "playing" || this.caliper.measured || this.partArrival) return;
       if (this.tutorial && !["measure", "sort"].includes(this.tutorial.stage)) return;
+      if (this.isCaliperInDraftZone()) {
+        this.flash = { text: "HOT ZONE · REPOSITION THE CALIPER", color: "#f08a4d", until: this.elapsed + 1.2 };
+        this.refreshUI();
+        return;
+      }
       if (this.elapsed < this.fogUntil) {
         this.sound.play("click");
         this.flash = { text: "WIPE THE GLASS FIRST", color: "#91c5c6", until: this.elapsed + 1.4 };
@@ -1608,6 +1643,7 @@
         this.flash = { text: `SORTED CORRECTLY  +${points}`, color: "#b5c486", until: this.elapsed + 1.1 };
         if (this.goodParts >= this.level.quota) {
           if (this.levelIndex === 0) this.unlockLevel(2);
+          if (this.levelIndex === 2) this.unlockLevel(4);
           this.status = "levelClear";
           this.showOverlay();
         } else {
@@ -1660,31 +1696,107 @@
         this.fogUntil = 0;
         return;
       }
-      if (!this.hazard && this.elapsed >= this.nextHazardAt - 2.4) {
+      const warningLead = this.level.charcoalDrafts ? 2.6 : 2.4;
+      if (!this.hazard && this.elapsed >= this.nextHazardAt - warningLead) {
         this.hazardNumber += 1;
         this.hazard = {
-          kind: this.hazardNumber % 2 === 0 ? "water" : "draft",
+          kind: this.level.charcoalDrafts || this.hazardNumber % 2 !== 0 ? "draft" : "water",
           startsAt: this.nextHazardAt,
-          endsAt: this.nextHazardAt + 2.8,
-          fogged: false
+          endsAt: this.nextHazardAt + (this.level.draftDuration ?? 2.8),
+          fogged: false,
+          exposure: 0,
+          penalized: false
         };
+        if (this.level.charcoalDrafts) {
+          const candidates = CALIPER_NODES.flatMap((node) => [-1, 1].map((direction) => ({
+            node: node.toUpperCase(),
+            direction,
+            position: this.caliper.getNode(node.toUpperCase()) + direction * 2.2
+          }))).filter((candidate) =>
+            candidate.position >= 1 && candidate.position <= MAX_SCALE_MM - 1
+            && CALIPER_NODES.every((node) =>
+              Math.abs(this.caliper.getNode(node.toUpperCase()) - candidate.position) > 1.1
+            )
+          );
+          const candidate = candidates.length
+            ? candidates[Math.floor(Math.random() * candidates.length)]
+            : {
+              node: "A",
+              direction: 1,
+              position: clamp(this.caliper.getNode("A") + 2.2, 1, MAX_SCALE_MM - 1)
+            };
+          this.hazard.affectedNode = candidate.node;
+          this.hazard.controlPosition = candidate.position;
+          this.hazard.driftDirection = candidate.direction;
+          this.hazard.zoneRadius = 0.85;
+          this.draftNudgeAt = this.hazard.startsAt;
+        }
       }
 
       if (!this.hazard) return;
-      if (this.hazard.kind === "draft" && this.elapsed >= this.hazard.startsAt && this.elapsed >= this.draftNudgeAt) {
+      const hazardActive = this.elapsed >= this.hazard.startsAt;
+      const draftActive = this.hazard.kind === "draft" && hazardActive;
+      if (draftActive && this.level.charcoalDrafts) {
+        if (!this.hazard.penalized && this.isCaliperInDraftZone()) {
+          this.hazard.exposure += dt;
+          if (this.hazard.exposure >= 0.45) this.penalizeCharcoalExposure();
+        } else {
+          this.hazard.exposure = 0;
+        }
+        if (this.status === "playing" && !this.caliper.measured && this.elapsed >= this.draftNudgeAt) {
+          const currentPosition = this.caliper.getNode(this.hazard.affectedNode);
+          const remainingDistance = this.hazard.controlPosition - currentPosition;
+          if (Math.abs(remainingDistance) > 0.15) {
+            const nudge = Math.min(this.level.draftNudge, Math.abs(remainingDistance));
+            this.caliper.setNode(
+              this.hazard.affectedNode,
+              currentPosition + Math.sign(remainingDistance) * nudge
+            );
+          }
+          this.draftNudgeAt = this.elapsed + this.level.draftInterval;
+        }
+      } else if (draftActive && this.elapsed >= this.draftNudgeAt) {
         if (!this.caliper.measured) {
           const nudge = this.level.draftNudge ?? 0.2;
           this.caliper.adjust(randomBetween(-nudge, nudge));
         }
         this.draftNudgeAt = this.elapsed + (this.level.draftInterval ?? 0.42);
       }
-      if (this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt && !this.hazard.fogged) {
+      if (this.hazard.kind === "water" && hazardActive && !this.hazard.fogged) {
         this.fogUntil = Math.max(this.fogUntil, this.hazard.endsAt);
         this.hazard.fogged = true;
       }
       if (this.elapsed >= this.hazard.endsAt) {
         this.hazard = null;
         this.nextHazardAt = this.elapsed + this.level.hazardInterval + randomBetween(0, 2.5);
+      }
+    }
+
+    isCaliperInDraftZone() {
+      const hazard = this.hazard;
+      if (!this.level.charcoalDrafts || !hazard || hazard.controlPosition === undefined
+        || this.elapsed < hazard.startsAt) return false;
+      const activeNodes = this.level.multiNode ? CALIPER_NODES : CALIPER_NODES.slice(0, 2);
+      return activeNodes.some((node) =>
+        Math.abs(this.caliper.getNode(node.toUpperCase()) - hazard.controlPosition) <= hazard.zoneRadius
+      );
+    }
+
+    penalizeCharcoalExposure() {
+      if (!this.hazard || this.hazard.penalized) return;
+      this.hazard.penalized = true;
+      this.mistakes += 1;
+      this.combo = 0;
+      this.score -= SORT_PENALTY;
+      this.sound.play("mistake");
+      this.flash = {
+        text: `DRAFT BURN · -${SORT_PENALTY} PTS · ${MAX_MISTAKES - this.mistakes} MISTAKES LEFT`,
+        color: "#f08a4d",
+        until: this.elapsed + 1.6
+      };
+      if (this.mistakes >= MAX_MISTAKES) {
+        this.status = "gameOver";
+        this.showOverlay();
       }
     }
 
@@ -1808,7 +1920,9 @@
         ? `A–B ${formatMm(this.caliper.gap)} · C–D ${formatMm(this.caliper.secondaryGap)} mm`
         : `${formatMm(this.caliper.gap)} mm`;
       ui.jaw.classList.toggle("dual-span", Boolean(this.level.multiNode));
-      ui.caliperHeading.textContent = this.level.multiNode ? "FOUR-NODE CALIPER" : "TWO-NODE CALIPER";
+      ui.caliperHeading.textContent = this.level.charcoalDrafts
+        ? "ADVANCED FOUR-NODE CALIPER"
+        : this.level.multiNode ? "FOUR-NODE CALIPER" : "TWO-NODE CALIPER";
       ui.nodeAValue.textContent = `${formatMm(this.caliper.nodeA)} mm`;
       ui.nodeBValue.textContent = `${formatMm(this.caliper.nodeB)} mm`;
       ui.nodeCValue.textContent = `${formatMm(this.caliper.nodeC)} mm`;
@@ -1901,13 +2015,22 @@
       }
 
       const waterLevel = Math.round(this.waterLevel);
+      ui.waterLevelLabel.textContent = this.level.charcoalDrafts ? "DRAFT VALVE PRESSURE" : "WATER CHANNEL LEVEL";
       ui.waterLevelValue.textContent = `${waterLevel}%`;
       updateProgressBar(ui.waterLevelBar, waterLevel, 100);
       ui.waterLevelTrack.classList.toggle("is-high", waterLevel >= 70);
+      ui.waterLevelTrack.setAttribute(
+        "aria-label",
+        this.level.charcoalDrafts ? "Draft valve pressure" : "Water channel level"
+      );
       const waterSurge = this.hazard && this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt;
-      ui.waterLevelStatus.textContent = waterSurge
-        ? "SURGE ACTIVE"
-        : this.level.hazards === false
+      ui.waterLevelStatus.textContent = this.level.charcoalDrafts
+        ? this.hazard
+          ? this.elapsed >= this.hazard.startsAt ? "DRAFT VALVE CYCLING" : "GUST WARNING · VALVE ARMED"
+          : "BELLOWS STEADY"
+        : waterSurge
+          ? "SURGE ACTIVE"
+          : this.level.hazards === false
           ? "STATIC · NO SURGES"
           : waterLevel > this.level.waterBase + 3
             ? "LEVEL RECEDING"
@@ -1919,7 +2042,7 @@
       ui.accept.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.reject.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.wipe.disabled = this.status !== "playing" || this.elapsed >= this.fogUntil;
-      ui.wipe.hidden = this.level.hazards === false;
+      ui.wipe.hidden = this.level.hazards === false || this.level.charcoalDrafts;
 
       if (this.caliper.measured) {
         ui.reading.innerHTML = `${formatMm(this.caliper.reading)}<small> mm</small>`;
@@ -1973,6 +2096,19 @@
       const active = this.elapsed >= this.hazard.startsAt;
       const kind = this.hazard.kind;
       ui.hazard.classList.add(active ? "active" : "warning", kind);
+      if (this.level.charcoalDrafts) {
+        const safe = active && !this.isCaliperInDraftZone();
+        ui.hazard.classList.add("charcoal");
+        ui.hazardIcon.textContent = active ? "✹" : "!";
+        ui.hazardTitle.textContent = active
+          ? safe ? "DRAFT ZONE EVADED" : "DYING CHARCOAL DRAFT"
+          : `DRAFT WARNING · NODE ${this.hazard.affectedNode}`;
+        ui.hazardMessage.textContent = active
+          ? safe ? "Controls clear. Measure safely or realign after the gust." : `Move Node ${this.hazard.affectedNode} clear of the glowing rail zone.`
+          : `Hot zone marked. Select Node ${this.hazard.affectedNode} and move it away before the gust.`;
+        ui.hazardCountdown.textContent = `${Math.max(0, Math.ceil((active ? this.hazard.endsAt : this.hazard.startsAt) - this.elapsed))}s`;
+        return;
+      }
       if (kind === "water") {
         ui.hazardIcon.textContent = "≈";
         ui.hazardTitle.textContent = active
@@ -2008,6 +2144,7 @@
       this.drawPart(time);
       this.drawMetalImpacts();
       this.drawCaliper(time);
+      this.drawCharcoalDraft(time);
       this.drawStatus(time);
       if (this.elapsed < this.fogUntil && this.status === "playing") this.drawWaterFog(time);
     }
@@ -2666,6 +2803,30 @@
         ctx.beginPath();
         ctx.ellipse(x + 41, 143 - Math.sin(time * 1.7) * 7, 29, 11, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (layout.feature === "draftGate") {
+        const swing = Math.sin(time * 2.3) * 13;
+        const gateX = x + 37 + swing;
+        ctx.fillStyle = "#30342f";
+        ctx.fillRect(x + 4, 145, 12, 184);
+        ctx.fillRect(x + 103, 145, 12, 184);
+        ctx.fillStyle = "#75796e";
+        ctx.fillRect(x - 4, 143, 127, 9);
+        ctx.fillStyle = "#3e433d";
+        ctx.fillRect(gateX - 18, 174, 36, 74);
+        ctx.strokeStyle = "#bd8750";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(gateX, 179);
+        ctx.lineTo(gateX + Math.sin(time * 2.3) * 16, 241);
+        ctx.stroke();
+        ctx.fillStyle = "#c46d3c";
+        ctx.beginPath();
+        ctx.arc(gateX + Math.sin(time * 2.3) * 16, 244, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#555950";
+        ctx.fillRect(x + 10, 258, 104, 8);
+        ctx.fillStyle = "rgba(228, 112, 52, .22)";
+        ctx.fillRect(x + 21, 267, 80, 5);
       } else if (layout.feature === "wheel") {
         const centerX = x + 33;
         const centerY = 229;
@@ -2985,6 +3146,24 @@
       ctx.fillStyle = "rgba(18, 22, 20, .58)";
       ctx.fillRect(railStartX + 2, baseY + 13, railEndX - railStartX - 4, 2);
 
+      if (this.level.charcoalDrafts && this.hazard && this.hazard.controlPosition !== undefined) {
+        const zoneX = ANCHOR_X + this.hazard.controlPosition * PIXELS_PER_MM;
+        const zoneWidth = this.hazard.zoneRadius * PIXELS_PER_MM;
+        const active = this.elapsed >= this.hazard.startsAt;
+        ctx.fillStyle = active ? "rgba(232, 89, 39, .38)" : "rgba(232, 153, 67, .22)";
+        ctx.fillRect(zoneX - zoneWidth, baseY - 5, zoneWidth * 2, 29);
+        ctx.strokeStyle = active ? "#f07842" : "#d8a657";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(zoneX - zoneWidth, baseY - 5, zoneWidth * 2, 29);
+        ctx.setLineDash([]);
+        ctx.fillStyle = active ? "#ff9b5b" : "#e6bd77";
+        ctx.font = "7px 'DM Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`HOT ZONE · ${this.hazard.affectedNode}`, zoneX, baseY - 10);
+        ctx.textAlign = "left";
+      }
+
       ctx.strokeStyle = "#2d322f";
       ctx.lineWidth = 1;
       for (let subdivision = 0; subdivision <= MAX_SCALE_MM * 2; subdivision += 1) {
@@ -3225,16 +3404,22 @@
         ctx.fillStyle = color;
         ctx.font = "8px 'DM Mono', monospace";
         ctx.fillText(warning
-          ? "HAZARD INCOMING"
+          ? this.level.charcoalDrafts
+            ? `DRAFT INCOMING · NODE ${this.hazard.affectedNode}`
+            : "HAZARD INCOMING"
           : this.hazard.kind === "water"
             ? this.level.multiNode ? "RISING WATER SURGE" : "WATER ON GLASS"
             : this.level.multiNode ? "DYING CHARCOAL GUST" : "CHARCOAL DRAFT", 534, 106);
         ctx.fillStyle = "#aaa99d";
         ctx.fillText(warning
-          ? "PREPARE YOUR MEASURE"
+          ? this.level.charcoalDrafts
+            ? "MOVE NODE CLEAR OF HOT ZONE"
+            : "PREPARE YOUR MEASURE"
           : this.hazard.kind === "water"
             ? "[W] WIPE SCALE"
-            : this.level.multiNode ? "RECHECK THE SELECTED JAW" : "WATCH THE SELECTED NODE", 534, 121);
+            : this.level.charcoalDrafts
+              ? "STEER CLEAR · MEASURE WHEN SAFE"
+              : this.level.multiNode ? "RECHECK THE SELECTED JAW" : "WATCH THE SELECTED NODE", 534, 121);
       }
       if (this.flash && this.elapsed < this.flash.until) {
         const alpha = clamp((this.flash.until - this.elapsed) * 2, 0, 1);
@@ -3256,6 +3441,36 @@
         const position = this.caliper.getNode(this.draggingNode);
         ctx.fillText(`DRAG NODE ${this.draggingNode} · ${formatMm(position)} mm`, 36, 468);
       }
+    }
+
+    drawCharcoalDraft(time) {
+      if (!this.level.charcoalDrafts || !this.hazard || this.hazard.controlPosition === undefined
+        || this.elapsed < this.hazard.startsAt) return;
+      const centerX = ANCHOR_X + this.hazard.controlPosition * PIXELS_PER_MM;
+      const pulse = 0.5 + (Math.sin(time * 12) + 1) * 0.18;
+      ctx.save();
+      ctx.lineWidth = 2;
+      for (let ribbon = 0; ribbon < 3; ribbon += 1) {
+        const y = 357 + ribbon * 7;
+        const sway = Math.sin(time * 5 + ribbon * 1.8) * 13;
+        ctx.strokeStyle = `rgba(255, ${119 + ribbon * 12}, 58, ${pulse - ribbon * 0.08})`;
+        ctx.beginPath();
+        ctx.moveTo(centerX - 38, y);
+        ctx.bezierCurveTo(centerX - 17, y - 10 + sway, centerX + 13, y + 10 - sway, centerX + 38, y - 2);
+        ctx.stroke();
+      }
+      for (let particle = 0; particle < 11; particle += 1) {
+        const phase = (time * (0.7 + (particle % 4) * 0.13) + particle * 0.19) % 1;
+        const x = centerX + Math.sin(time * 3 + particle * 2.1) * (8 + particle % 5 * 5);
+        const y = 367 - phase * 39;
+        const size = 1 + particle % 3 * 0.55;
+        ctx.globalAlpha = 0.45 + (1 - phase) * 0.5;
+        ctx.fillStyle = particle % 3 === 0 ? "#ff9a4f" : "#27221e";
+        ctx.beginPath();
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     drawWaterFog(time) {
