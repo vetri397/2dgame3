@@ -10,8 +10,14 @@
   const MAX_SCALE_MM = MAX_JAW + 9;
   const PART_START_MM = 7;
   const MAX_MISTAKES = 3;
-  const SORT_PENALTY = 50;
   const SORTING_DURATION = 0.65;
+  const RATING_THRESHOLDS = [
+    { silver: 0.52, gold: 0.72, perfect: 0.94 },
+    { silver: 0.57, gold: 0.77, perfect: 0.96 },
+    { silver: 0.62, gold: 0.82, perfect: 0.98 },
+    { silver: 0.67, gold: 0.87, perfect: 0.99 },
+    { silver: 0.72, gold: 0.92, perfect: 1 }
+  ];
   const SORTING_ZONES = {
     accepted: { x: 24, y: 402, width: 164, height: 48, label: "ACCEPTED PARTS", color: "#939589" },
     rejected: { x: 772, y: 402, width: 164, height: 48, label: "REJECTED PARTS", color: "#939589" }
@@ -239,10 +245,19 @@
     level: $("#levelValue"),
     levelName: $("#levelName"),
     progress: $("#levelProgress"),
+    levelProgressBar: $("#levelProgressBar"),
+    levelProgressLabel: $("#levelProgressLabel"),
     timer: $("#timerValue"),
     score: $("#scoreValue"),
     parts: $("#partsValue"),
     strikes: $("#strikesValue"),
+    correctParts: $("#correctPartsValue"),
+    incorrectParts: $("#incorrectPartsValue"),
+    measurementAccuracy: $("#measurementAccuracyValue"),
+    measurementAccuracyTrack: $("#measurementAccuracyTrack"),
+    measurementAccuracyBar: $("#measurementAccuracyBar"),
+    performanceRating: $("#performanceRatingValue"),
+    currentLevelProgressTrack: $("#currentLevelProgressTrack"),
     partType: $("#partTypeValue"),
     partsRemaining: $("#partsRemainingCount"),
     partsRemainingBar: $("#partsRemainingBar"),
@@ -572,8 +587,20 @@
       this.status = "menu";
       this.score = 0;
       this.goodParts = 0;
+      this.incorrectParts = 0;
       this.mistakes = 0;
       this.combo = 0;
+      this.measurementStreak = 0;
+      this.measurementsAttempted = 0;
+      this.accurateMeasurements = 0;
+      this.partAccuracyAwarded = false;
+      this.partMeasurementPenaltyApplied = false;
+      this.partStreakCounted = false;
+      this.measurementAt = null;
+      this.levelScoreStart = 0;
+      this.levelScorePotential = this.getLevelScorePotential();
+      this.levelRating = null;
+      this.levelRatings = Array(LEVELS.length).fill(null);
       this.acceptedParts = 0;
       this.rejectedParts = 0;
       this.sorting = null;
@@ -628,6 +655,48 @@
       return Number.isInteger(saved) && saved >= 1
         ? clamp(saved, 1, LEVELS.length)
         : 1;
+    }
+
+    getScoringValues() {
+      const scale = 1 + this.levelIndex * 0.15;
+      return {
+        measurement: Math.round(30 * scale),
+        measurementPenalty: Math.round(25 * scale),
+        measurementCombo: Math.round(10 * scale),
+        correctSort: Math.round(100 * scale),
+        incorrectSort: Math.round(50 * scale),
+        sortCombo: Math.round(15 * scale),
+        speed: Math.round(40 * scale),
+        speedWindow: Math.max(1, 3.2 - this.levelIndex * 0.45),
+        objective: Math.round(60 * scale),
+        hazardAvoid: Math.round(25 * scale),
+        hazardPenalty: Math.round(45 * scale)
+      };
+    }
+
+    getLevelScorePotential() {
+      const scoring = this.getScoringValues();
+      const quota = this.level.quota;
+      let comboPotential = 0;
+      for (let index = 0; index < quota; index += 1) {
+        const streakLength = Math.min(index, 10);
+        comboPotential += streakLength * (scoring.measurementCombo + scoring.sortCombo);
+      }
+      return quota * (scoring.measurement + scoring.correctSort + scoring.speed)
+        + comboPotential + scoring.objective;
+    }
+
+    getPerformanceRating() {
+      const ratio = clamp(
+        (this.score - this.levelScoreStart) / Math.max(this.levelScorePotential, 1),
+        0,
+        1
+      );
+      const threshold = RATING_THRESHOLDS[this.levelIndex];
+      if (ratio >= threshold.perfect) return "Perfect";
+      if (ratio >= threshold.gold) return "Gold";
+      if (ratio >= threshold.silver) return "Silver";
+      return "Bronze";
     }
 
     refreshLevelSelection() {
@@ -1189,6 +1258,8 @@
       this.combo = 0;
       this.mistakes = 0;
       this.goodParts = 0;
+      this.incorrectParts = 0;
+      this.levelRatings = Array(LEVELS.length).fill(null);
       this.startLevel(levelIndex);
       ui.mainMenu.classList.add("hidden");
       ui.mainMenu.setAttribute("aria-hidden", "true");
@@ -1267,8 +1338,10 @@
       this.level = LEVELS[0];
       this.score = 0;
       this.goodParts = 0;
+      this.incorrectParts = 0;
       this.mistakes = 0;
       this.combo = 0;
+      this.levelRatings = Array(LEVELS.length).fill(null);
       this.status = "playing";
       this.resetLevel();
       ui.overlay.classList.add("hidden");
@@ -1298,6 +1371,17 @@
       this.remaining = this.level.seconds;
       this.acceptedParts = 0;
       this.rejectedParts = 0;
+      this.incorrectParts = 0;
+      this.measurementStreak = 0;
+      this.measurementsAttempted = 0;
+      this.accurateMeasurements = 0;
+      this.partAccuracyAwarded = false;
+      this.partMeasurementPenaltyApplied = false;
+      this.partStreakCounted = false;
+      this.measurementAt = null;
+      this.levelScoreStart = this.score;
+      this.levelScorePotential = this.getLevelScorePotential();
+      this.levelRating = null;
       this.sorting = null;
       this.partArrival = null;
       this.impactEffects = [];
@@ -1421,13 +1505,50 @@
         && this.isWithinTolerance(metrics.secondaryWidth, true);
       this.caliper.lastAccurate = metrics.error <= this.level.accuracy;
       this.caliper.lastClassificationMatches = this.measurementMatchesPart(metrics.measuredWidth, metrics.secondaryWidth);
+      this.measurementsAttempted += 1;
+      this.measurementAt = this.elapsed;
+      const scoring = this.getScoringValues();
+      let measurementPoints = 0;
+      let measurementPenalty = 0;
+      if (this.caliper.lastAccurate) {
+        this.accurateMeasurements += 1;
+        if (!this.partAccuracyAwarded) {
+          measurementPoints += scoring.measurement;
+          this.partAccuracyAwarded = true;
+        }
+      }
+      if (this.caliper.lastAccurate && this.caliper.lastClassificationMatches) {
+        if (!this.partStreakCounted) {
+          this.measurementStreak += 1;
+          const streakBonus = Math.min(this.measurementStreak - 1, 10) * scoring.measurementCombo;
+          measurementPoints += streakBonus;
+          this.partStreakCounted = true;
+        }
+      } else {
+        this.measurementStreak = 0;
+        this.combo = 0;
+        if (!this.partMeasurementPenaltyApplied) {
+          measurementPenalty = scoring.measurementPenalty;
+          this.partMeasurementPenaltyApplied = true;
+        }
+      }
+      this.score += measurementPoints - measurementPenalty;
       if (!this.caliper.lastAccurate || !this.caliper.lastClassificationMatches) {
+        const accuracyAward = measurementPoints ? ` +${measurementPoints}` : "";
+        const penalty = measurementPenalty ? ` -${measurementPenalty} PTS` : "";
         this.flash = {
           text: this.caliper.lastAccurate
             ? this.level.multiNode ? "CHECK BOTH TOLERANCE BANDS" : "CHECK TOLERANCE EDGE"
             : "MEASUREMENT WARNING - REALIGN",
           color: "#e5c565",
           until: this.elapsed + 1.5
+        };
+        this.flash.text += `${accuracyAward}${penalty}`;
+      } else if (measurementPoints) {
+        this.flash = {
+          text: `ACCURATE MEASUREMENT  +${measurementPoints} PTS`,
+          color: "#b5c486",
+          until: this.elapsed + 1.1
         };
       }
       this.refreshUI();
@@ -1497,6 +1618,9 @@
       const zoneId = accept ? "accepted" : "rejected";
       const zone = SORTING_ZONES[zoneId];
       const part = this.part;
+      const timeToSort = this.measurementAt === null
+        ? this.getScoringValues().speedWindow
+        : Math.max(0, this.elapsed - this.measurementAt);
       const measurementWarning = !this.caliper.lastAccurate
         || !measurementClassificationMatches;
       const width = part.exactWidth * PIXELS_PER_MM;
@@ -1531,7 +1655,8 @@
         targetCenterX,
         targetCenterY,
         scale: 1,
-        targetScale
+        targetScale,
+        timeToSort
       };
       this.flash = {
         text: correctDecision
@@ -1702,13 +1827,34 @@
       if (sorting.correctDecision) {
         this.sound.play("success");
         this.combo += 1;
-        const points = 100 + Math.min(this.combo - 1, 10) * 15;
-        this.score += points;
+        const scoring = this.getScoringValues();
+        const comboBonus = Math.min(this.combo - 1, 10) * scoring.sortCombo;
+        const sortPoints = scoring.correctSort + comboBonus;
+        const fullSpeedTime = scoring.speedWindow * 0.2;
+        const speedRatio = clamp(
+          (scoring.speedWindow - sorting.timeToSort) / (scoring.speedWindow - fullSpeedTime),
+          0,
+          1
+        );
+        const speedBonus = Math.round(scoring.speed * speedRatio);
+        this.score += sortPoints + speedBonus;
         this.goodParts += 1;
         const completedObjective = this.sortingObjectives.find((objective) => objective.part === sorting.part);
         if (completedObjective) completedObjective.completed = true;
-        this.flash = { text: `SORTED CORRECTLY  +${points}`, color: "#b5c486", until: this.elapsed + 1.1 };
+        this.flash = {
+          text: `SORTED  +${sortPoints} · SPEED +${speedBonus}`,
+          color: "#b5c486",
+          until: this.elapsed + 1.1
+        };
         if (this.goodParts >= this.level.quota) {
+          this.score += scoring.objective;
+          this.levelRating = this.getPerformanceRating();
+          this.levelRatings[this.levelIndex] = this.levelRating;
+          this.flash = {
+            text: `OBJECTIVES COMPLETE  +${scoring.objective} · ${this.levelRating.toUpperCase()}`,
+            color: "#b5c486",
+            until: this.elapsed + 1.8
+          };
           if (this.levelIndex === 0) this.unlockLevel(2);
           if (this.levelIndex === 2) this.unlockLevel(4);
           if (this.levelIndex === 3) this.unlockLevel(5);
@@ -1720,8 +1866,11 @@
       } else {
         this.sound.play("mistake");
         this.mistakes += 1;
+        this.incorrectParts += 1;
         this.combo = 0;
-        this.score -= SORT_PENALTY;
+        this.measurementStreak = 0;
+        const penalty = this.getScoringValues().incorrectSort;
+        this.score -= penalty;
         const feedback = !sorting.measurementAccurate
           ? "INACCURATE - REALIGN"
           : !sorting.measurementClassificationMatches
@@ -1730,7 +1879,7 @@
               ? "IN BAND: ACCEPT"
               : "OUT OF BAND: REJECT";
         this.flash = {
-          text: `${feedback}  -${SORT_PENALTY} PTS`,
+          text: `${feedback}  -${penalty} PTS`,
           color: "#e58365",
           until: this.elapsed + 1.5
         };
@@ -1747,6 +1896,10 @@
     nextPart() {
       const nextObjective = this.sortingObjectives.find((objective) => !objective.completed);
       this.part = nextObjective ? nextObjective.part : PartFactory.create(this.level);
+      this.partAccuracyAwarded = false;
+      this.partMeasurementPenaltyApplied = false;
+      this.partStreakCounted = false;
+      this.measurementAt = null;
       this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
       this.partDelivered = false;
       this.beginPartEntry();
@@ -1755,6 +1908,9 @@
     wipeGlass() {
       if (this.status !== "playing" || this.elapsed >= this.fogUntil) return;
       this.fogUntil = this.elapsed;
+      [this.hazard, this.waterHazard]
+        .filter((hazard) => hazard && hazard.kind === "water" && this.elapsed >= hazard.startsAt)
+        .forEach((hazard) => this.awardHazardAvoidance(hazard));
       this.flash = { text: "GLASS CLEARED", color: "#91c5c6", until: this.elapsed + 0.9 };
       this.refreshUI();
     }
@@ -1766,7 +1922,10 @@
         this.fogUntil = 0;
         return;
       }
-      if (this.level.waterSurges) this.updateWaterHazard();
+      if (this.level.waterSurges) {
+        this.updateWaterHazard();
+        if (this.status !== "playing") return;
+      }
       const warningLead = this.level.charcoalDrafts ? 2.6 : 2.4;
       if (!this.hazard && this.elapsed >= this.nextHazardAt - warningLead) {
         this.hazardNumber += 1;
@@ -1776,7 +1935,8 @@
           endsAt: this.nextHazardAt + (this.level.draftDuration ?? 2.8),
           fogged: false,
           exposure: 0,
-          penalized: false
+          penalized: false,
+          avoided: false
         };
         if (this.level.charcoalDrafts) {
           const candidates = CALIPER_NODES.flatMap((node) => [-1, 1].map((direction) => ({
@@ -1838,8 +1998,14 @@
         this.hazard.fogged = true;
       }
       if (this.elapsed >= this.hazard.endsAt) {
+        if (this.hazard.kind === "water" && !this.hazard.avoided) {
+          this.penalizeHazard(this.hazard, "FLOOD FOOL");
+        } else if (!this.hazard.penalized) {
+          this.awardHazardAvoidance(this.hazard);
+        }
         this.hazard = null;
         this.nextHazardAt = this.elapsed + this.level.hazardInterval + randomBetween(0, 2.5);
+        if (this.status !== "playing") return;
       }
     }
 
@@ -1848,7 +2014,10 @@
         this.waterHazard = {
           startsAt: this.nextWaterAt,
           endsAt: this.nextWaterAt + this.level.waterDuration,
-          fogged: false
+          fogged: false,
+          kind: "water",
+          penalized: false,
+          avoided: false
         };
       }
       if (!this.waterHazard) return;
@@ -1857,6 +2026,9 @@
         this.waterHazard.fogged = true;
       }
       if (this.elapsed >= this.waterHazard.endsAt) {
+        if (!this.waterHazard.avoided) {
+          this.penalizeHazard(this.waterHazard, "FLOOD FOOL");
+        }
         this.waterHazard = null;
         this.nextWaterAt += this.level.waterInterval;
       }
@@ -1873,14 +2045,20 @@
     }
 
     penalizeCharcoalExposure() {
-      if (!this.hazard || this.hazard.penalized) return;
-      this.hazard.penalized = true;
+      this.penalizeHazard(this.hazard, "DRAFT BURN");
+    }
+
+    penalizeHazard(hazard, reason) {
+      if (!hazard || hazard.penalized || hazard.avoided) return;
+      hazard.penalized = true;
       this.mistakes += 1;
       this.combo = 0;
-      this.score -= SORT_PENALTY;
+      this.measurementStreak = 0;
+      const penalty = this.getScoringValues().hazardPenalty;
+      this.score -= penalty;
       this.sound.play("mistake");
       this.flash = {
-        text: `DRAFT BURN · -${SORT_PENALTY} PTS · ${MAX_MISTAKES - this.mistakes} MISTAKES LEFT`,
+        text: `${reason} · -${penalty} PTS · ${MAX_MISTAKES - this.mistakes} MISTAKES LEFT`,
         color: "#f08a4d",
         until: this.elapsed + 1.6
       };
@@ -1888,6 +2066,18 @@
         this.status = "gameOver";
         this.showOverlay();
       }
+    }
+
+    awardHazardAvoidance(hazard) {
+      if (!hazard || hazard.avoided || hazard.penalized || this.elapsed < hazard.startsAt) return;
+      hazard.avoided = true;
+      const bonus = this.getScoringValues().hazardAvoid;
+      this.score += bonus;
+      this.flash = {
+        text: `HAZARD AVOIDED  +${bonus} PTS`,
+        color: "#b5c486",
+        until: this.elapsed + 1.2
+      };
     }
 
     updateWaterLevel(dt) {
@@ -1906,10 +2096,12 @@
         this.elapsed += dt;
         this.updateHazards(dt);
         this.updateWaterLevel(dt);
-        if (this.sorting) {
-          this.updateSorting(dt);
-        } else {
-          this.remaining = Math.max(0, this.remaining - dt);
+        if (this.status === "playing") {
+          if (this.sorting) {
+            this.updateSorting(dt);
+          } else {
+            this.remaining = Math.max(0, this.remaining - dt);
+          }
         }
         if (this.status === "playing" && !this.sorting && this.remaining <= 0) {
           this.status = "gameOver";
@@ -1934,17 +2126,17 @@
           this.status = "gameWon";
           ui.overlayKicker.textContent = "FOUNDRY CHAMPIONSHIP · VICTORY";
           ui.overlayTitle.innerHTML = "CHAMPION OF THE<br><em>FOUNDRY</em>";
-          ui.overlayMessage.textContent = `Both precision orders cleared the flooded line. You mastered the surges and charcoal drafts with a final score of ${this.score.toLocaleString()}. The foundry has a new champion.`;
+          ui.overlayMessage.textContent = `Both precision orders cleared the flooded line. Championship rating: ${this.levelRating}. Final score: ${this.score.toLocaleString()}. The foundry has a new champion.`;
           ui.overlayButton.innerHTML = 'DEFEND YOUR TITLE <span aria-hidden="true">↻</span>';
         } else if (this.levelIndex === 0) {
           ui.overlayKicker.textContent = "APPRENTICE SHIFT COMPLETE";
           ui.overlayTitle.innerHTML = "APPRENTICE<br><em>APPROVED.</em>";
-          ui.overlayMessage.textContent = `You correctly sorted all ${this.level.quota} castings. The next workshop introduces tighter tolerances and active hearth conditions.`;
+          ui.overlayMessage.textContent = `You correctly sorted all ${this.level.quota} castings. ${this.levelRating} rating · ${this.score.toLocaleString()} total points. The next workshop introduces tighter tolerances and active hearth conditions.`;
           ui.overlayButton.innerHTML = 'NEXT SHIFT <span aria-hidden="true">→</span>';
         } else {
           ui.overlayKicker.textContent = `SHIFT ${String(this.levelIndex + 1).padStart(2, "0")} COMPLETE`;
           ui.overlayTitle.innerHTML = "GOOD WORK.<br><em>NEXT SHIFT.</em>";
-          ui.overlayMessage.textContent = `${this.goodParts} castings on spec. The next batch is tighter and the hearth is less forgiving.`;
+          ui.overlayMessage.textContent = `${this.goodParts} castings on spec. ${this.levelRating} rating · ${this.score.toLocaleString()} total points. The next batch is tighter and the hearth is less forgiving.`;
           ui.overlayButton.innerHTML = 'NEXT SHIFT <span aria-hidden="true">→</span>';
         }
       } else if (this.status === "gameOver") {
@@ -1997,15 +2189,31 @@
       ui.progress.setAttribute("aria-valuenow", String(this.levelIndex));
       ui.timer.textContent = this.formatTime(this.remaining);
       ui.timer.parentElement.classList.toggle("time-low", low);
+      ui.timerBar.parentElement.setAttribute("aria-valuenow", String(Math.ceil(this.remaining)));
       ui.score.textContent = this.score < 0
         ? `-${String(Math.abs(this.score)).padStart(5, "0")}`
         : String(this.score).padStart(6, "0");
-      ui.parts.innerHTML = `${String(this.goodParts).padStart(2, "0")} <span>/ ${String(this.level.quota).padStart(2, "0")}</span>`;
+      const completedParts = this.acceptedParts + this.rejectedParts;
+      const measurementAccuracy = this.measurementsAttempted
+        ? Math.round(this.accurateMeasurements / this.measurementsAttempted * 100)
+        : 0;
+      ui.parts.textContent = String(completedParts).padStart(2, "0");
       ui.partsRemaining.textContent = String(partsRemaining).padStart(2, "0");
       ui.partsRemainingBar.parentElement.setAttribute("aria-valuemax", String(this.level.quota));
       ui.partsCompletedBar.parentElement.setAttribute("aria-valuemax", String(this.level.quota));
+      ui.measurementAccuracy.textContent = this.measurementsAttempted ? `${measurementAccuracy}%` : "—";
+      ui.measurementAccuracyTrack.setAttribute("aria-valuenow", String(measurementAccuracy));
+      ui.currentLevelProgressTrack.setAttribute("aria-valuemax", String(this.level.quota));
+      ui.currentLevelProgressTrack.setAttribute("aria-valuenow", String(this.goodParts));
+      ui.levelProgressLabel.textContent = `${this.goodParts} / ${this.level.quota} PARTS`;
+      ui.correctParts.textContent = String(this.goodParts).padStart(2, "0");
+      ui.incorrectParts.textContent = String(this.incorrectParts).padStart(2, "0");
+      ui.performanceRating.textContent = this.levelRating ?? "IN PROGRESS";
+      ui.performanceRating.className = `rating-value${this.levelRating ? ` rating-${this.levelRating.toLowerCase()}` : ""}`;
       updateProgressBar(ui.partsRemainingBar, partsRemaining, this.level.quota);
-      updateProgressBar(ui.partsCompletedBar, this.goodParts, this.level.quota);
+      updateProgressBar(ui.partsCompletedBar, completedParts, this.level.quota);
+      updateProgressBar(ui.measurementAccuracyBar, measurementAccuracy, 100);
+      updateProgressBar(ui.levelProgressBar, this.goodParts, this.level.quota);
       updateProgressBar(ui.timerBar, this.remaining, this.level.seconds);
       ui.strikes.textContent = Array.from({ length: MAX_MISTAKES }, (_, index) => index < MAX_MISTAKES - this.mistakes ? "●" : "○").join(" ");
       ui.strikes.setAttribute("aria-label", `${MAX_MISTAKES - this.mistakes} mistakes remaining`);

@@ -219,13 +219,38 @@
           <div class="stat-meter remaining-meter" role="progressbar" aria-label="Parts remaining in shift" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4"><i id="partsRemainingBar"></i></div>
         </div>
         <div class="stat-card">
-          <span class="stat-label">COMPLETED PARTS</span>
-          <strong id="partsValue">00 <span>/ 04</span></strong>
+          <span class="stat-label">PARTS COMPLETED</span>
+          <strong id="partsValue">00</strong>
           <div class="stat-meter completed-meter" role="progressbar" aria-label="Completed parts in shift" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i id="partsCompletedBar"></i></div>
         </div>
         <div class="stat-card strikes-card">
-          <span class="stat-label">MIS-SORTS</span>
+          <span class="stat-label">MISTAKES LEFT</span>
           <strong id="strikesValue" aria-label="Three mistakes remaining">● ● ●</strong>
+        </div>
+      </section>
+
+      <section class="performance-strip" aria-label="Shift performance">
+        <div class="performance-metric">
+          <span class="stat-label">CORRECTLY SORTED</span>
+          <strong id="correctPartsValue">00</strong>
+        </div>
+        <div class="performance-metric">
+          <span class="stat-label">INCORRECTLY SORTED</span>
+          <strong id="incorrectPartsValue">00</strong>
+        </div>
+        <div class="performance-metric">
+          <span class="stat-label">MEASUREMENT ACCURACY</span>
+          <strong id="measurementAccuracyValue">—</strong>
+          <div class="performance-meter" id="measurementAccuracyTrack" role="progressbar" aria-label="Measurement accuracy this shift" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="measurementAccuracyBar"></i></div>
+        </div>
+        <div class="performance-metric level-performance">
+          <span class="stat-label">CURRENT LEVEL PROGRESS</span>
+          <strong id="levelProgressLabel">0 / 4 PARTS</strong>
+          <div class="performance-meter" id="currentLevelProgressTrack" role="progressbar" aria-label="Current level progress" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i id="levelProgressBar"></i></div>
+        </div>
+        <div class="performance-metric">
+          <span class="stat-label">PERFORMANCE RATING</span>
+          <strong class="rating-value" id="performanceRatingValue">IN PROGRESS</strong>
         </div>
       </section>
 
