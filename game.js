@@ -41,7 +41,7 @@
       waterBase: 18
     },
     {
-      name: "FLOODED FOUNDRY",
+      name: "QUENCHED FOUNDRY",
       difficulty: "HARD",
       tolerance: 0.22,
       accuracy: 0.12,
@@ -76,7 +76,33 @@
       partEntryDuration: 0.28,
       partTypes: ["plate", "bar", "irregular"]
     },
-    { name: "THE DEEP HEARTH", difficulty: "MASTERWORK", tolerance: 0.25, accuracy: 0.17, quota: 10, seconds: 60, hazardInterval: 8.5, waterBase: 63 }
+    {
+      name: "FLOODED FOUNDRY",
+      difficulty: "VERY HARD",
+      tolerance: 0.04,
+      accuracy: 0.035,
+      quota: 2,
+      seconds: 46,
+      firstHazardAt: 7,
+      hazardInterval: 4.8,
+      draftNudge: 0.42,
+      draftInterval: 0.25,
+      draftDuration: 4.8,
+      charcoalDrafts: true,
+      multiNode: true,
+      partEntryDuration: 0.2,
+      partTypes: ["rod", "plate", "bar", "strip", "irregular"],
+      objectives: [
+        { type: "plate", tolerance: 0.06 },
+        { type: "bar", tolerance: 0.04 }
+      ],
+      waterSurges: true,
+      firstWaterSurgeAt: 10,
+      waterInterval: 10,
+      waterDuration: 4.5,
+      waterBase: 62,
+      waterSurge: 36
+    }
   ];
   const TUTORIAL_INSTRUCTIONS = {
     nodeA: {
@@ -149,7 +175,7 @@
       featureX: 528
     },
     {
-      name: "FLOODED FOUNDRY",
+      name: "QUENCHED FOUNDRY",
       forge: { x: 727, y: 67, width: 202, height: 234 },
       bellows: { x: 74, y: 191, scale: 1.02 },
       anvil: { x: 158, y: 375, scale: 0.98 },
@@ -191,7 +217,7 @@
       featureX: 483
     },
     {
-      name: "THE DEEP HEARTH",
+      name: "FLOODED FOUNDRY",
       forge: { x: 743, y: 61, width: 187, height: 246 },
       bellows: { x: 59, y: 184, scale: 1.08 },
       anvil: { x: 189, y: 371, scale: 1.02 },
@@ -200,9 +226,9 @@
       gantry: { x: 465, y: 51, width: 260 },
       platformY: 402,
       channelY: 466,
-      channels: [{ x: 25, width: 388 }, { x: 512, width: 420 }],
-      feature: "wheel",
-      featureX: 521
+      channels: [{ x: 0, width: 960 }],
+      feature: "championshipControls",
+      featureX: 486
     }
   ];
 
@@ -263,6 +289,20 @@
     waterLevelTrack: $("#waterLevelTrack"),
     waterLevelBar: $("#waterLevelBar"),
     waterLevelStatus: $("#waterLevelStatus"),
+    waterSurgeStatus: $("#waterSurgeStatus"),
+    waterSurgeIcon: $("#waterSurgeIcon"),
+    waterSurgeTitle: $("#waterSurgeTitle"),
+    waterSurgeMessage: $("#waterSurgeMessage"),
+    waterSurgeCountdown: $("#waterSurgeCountdown"),
+    championshipObjectives: $("#championshipObjectives"),
+    championshipObjectiveOne: $("#championshipObjectiveOne"),
+    championshipObjectiveOneName: $("#championshipObjectiveOneName"),
+    championshipObjectiveOneRange: $("#championshipObjectiveOneRange"),
+    championshipObjectiveOneStatus: $("#championshipObjectiveOneStatus"),
+    championshipObjectiveTwo: $("#championshipObjectiveTwo"),
+    championshipObjectiveTwoName: $("#championshipObjectiveTwoName"),
+    championshipObjectiveTwoRange: $("#championshipObjectiveTwoRange"),
+    championshipObjectiveTwoStatus: $("#championshipObjectiveTwoStatus"),
     overlay: $("#gameOverlay"),
     overlayKicker: $("#overlayKicker"),
     overlayTitle: $("#overlayTitle"),
@@ -286,6 +326,8 @@
     levelTwoButton: $('[data-level="1"]'),
     levelFourLockNote: $("#levelFourLockNote"),
     levelFourButton: $('[data-level="3"]'),
+    levelFiveLockNote: $("#levelFiveLockNote"),
+    levelFiveButton: $('[data-level="4"]'),
     mainMenu: $("#mainMenu"),
     playButton: $("#playGameButton"),
     levelSelectButton: $("#levelSelectButton"),
@@ -535,6 +577,7 @@
       this.acceptedParts = 0;
       this.rejectedParts = 0;
       this.sorting = null;
+      this.sortingObjectives = [];
       this.partArrival = null;
       this.impactEffects = [];
       this.tutorial = null;
@@ -553,7 +596,9 @@
       this.remaining = this.level.seconds;
       this.waterLevel = this.level.waterBase;
       this.hazard = null;
+      this.waterHazard = null;
       this.nextHazardAt = this.level.firstHazardAt ?? 8;
+      this.nextWaterAt = this.level.firstWaterSurgeAt ?? null;
       this.hazardNumber = 0;
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
@@ -588,7 +633,8 @@
     refreshLevelSelection() {
       [
         { button: ui.levelTwoButton, note: ui.levelTwoLockNote, requiredLevel: 2 },
-        { button: ui.levelFourButton, note: ui.levelFourLockNote, requiredLevel: 4 }
+        { button: ui.levelFourButton, note: ui.levelFourLockNote, requiredLevel: 4 },
+        { button: ui.levelFiveButton, note: ui.levelFiveLockNote, requiredLevel: 5 }
       ].forEach(({ button, note, requiredLevel }) => {
         const locked = this.highestUnlockedLevel < requiredLevel;
         button.disabled = locked;
@@ -1131,7 +1177,8 @@
 
     beginRun(levelIndex) {
       if ((levelIndex === 1 && this.highestUnlockedLevel < 2)
-        || (levelIndex === 3 && this.highestUnlockedLevel < 4)) {
+        || (levelIndex === 3 && this.highestUnlockedLevel < 4)
+        || (levelIndex === 4 && this.highestUnlockedLevel < 5)) {
         this.openDialog(ui.levelDialog);
         return;
       }
@@ -1261,11 +1308,24 @@
       this.zonePulse = null;
       this.waterLevel = this.level.waterBase;
       this.hazard = null;
+      this.waterHazard = null;
       this.nextHazardAt = this.level.firstHazardAt ?? 8;
+      this.nextWaterAt = this.level.firstWaterSurgeAt ?? null;
       this.hazardNumber = 0;
       this.fogUntil = 0;
       this.draftNudgeAt = 0;
-      this.part = PartFactory.create(this.level);
+      this.sortingObjectives = (this.level.objectives ?? []).map((objective) => ({
+        ...objective,
+        part: PartFactory.create({
+          ...this.level,
+          tolerance: objective.tolerance,
+          partTypes: [objective.type]
+        }),
+        completed: false
+      }));
+      this.part = this.sortingObjectives.length
+        ? this.sortingObjectives[0].part
+        : PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
       if (this.tutorial) {
         this.caliper.nodeA = PART_START_MM - 1;
@@ -1300,12 +1360,17 @@
       if (!this.tutorial) {
         if (this.level.multiNode) {
           ui.tutorialPanel.hidden = false;
-          ui.tutorialHeading.textContent = this.level.charcoalDrafts
-            ? "CHARCOAL DANGER · ADVANCED"
+          ui.tutorialHeading.textContent = this.level.objectives
+            ? "FOUNDRY CHAMPIONSHIP"
+            : this.level.charcoalDrafts ? "CHARCOAL DANGER · ADVANCED"
             : "FOUR-POINT MEASUREMENT";
-          ui.tutorialStep.textContent = this.level.charcoalDrafts ? "DRAFT ZONES" : "DUAL WIDTH";
-          ui.tutorialInstruction.textContent = this.level.charcoalDrafts
-            ? "Align A/B to the outer width and C/D to the shoulder. When a hot zone appears, move its named node clear before the gust; safe readings remain possible outside the zone."
+          ui.tutorialStep.textContent = this.level.objectives
+            ? "TWO SORTING ORDERS"
+            : this.level.charcoalDrafts ? "DRAFT ZONES" : "DUAL WIDTH";
+          ui.tutorialInstruction.textContent = this.level.objectives
+            ? "Measure and sort the plate and steel-bar orders using each displayed range. Keep all four nodes clear of charcoal hot zones, and wipe the caliper when the 10-second flood surge hits."
+            : this.level.charcoalDrafts
+              ? "Align A/B to the outer width and C/D to the shoulder. When a hot zone appears, move its named node clear before the gust; safe readings remain possible outside the zone."
             : "Align A/B to the outer casting and C/D to its inset shoulder. Both measured spans must be accurate and correctly classified; select C/D or press C and D to switch jaws.";
         } else if (!ui.tutorialPanel.hidden) {
           ui.tutorialPanel.hidden = true;
@@ -1640,10 +1705,13 @@
         const points = 100 + Math.min(this.combo - 1, 10) * 15;
         this.score += points;
         this.goodParts += 1;
+        const completedObjective = this.sortingObjectives.find((objective) => objective.part === sorting.part);
+        if (completedObjective) completedObjective.completed = true;
         this.flash = { text: `SORTED CORRECTLY  +${points}`, color: "#b5c486", until: this.elapsed + 1.1 };
         if (this.goodParts >= this.level.quota) {
           if (this.levelIndex === 0) this.unlockLevel(2);
           if (this.levelIndex === 2) this.unlockLevel(4);
+          if (this.levelIndex === 3) this.unlockLevel(5);
           this.status = "levelClear";
           this.showOverlay();
         } else {
@@ -1677,7 +1745,8 @@
     }
 
     nextPart() {
-      this.part = PartFactory.create(this.level);
+      const nextObjective = this.sortingObjectives.find((objective) => !objective.completed);
+      this.part = nextObjective ? nextObjective.part : PartFactory.create(this.level);
       this.caliper.reset(this.part.targetWidth, this.part.secondaryTargetWidth ?? null);
       this.partDelivered = false;
       this.beginPartEntry();
@@ -1693,9 +1762,11 @@
     updateHazards(dt) {
       if (this.level.hazards === false) {
         this.hazard = null;
+        this.waterHazard = null;
         this.fogUntil = 0;
         return;
       }
+      if (this.level.waterSurges) this.updateWaterHazard();
       const warningLead = this.level.charcoalDrafts ? 2.6 : 2.4;
       if (!this.hazard && this.elapsed >= this.nextHazardAt - warningLead) {
         this.hazardNumber += 1;
@@ -1772,6 +1843,25 @@
       }
     }
 
+    updateWaterHazard() {
+      if (!this.waterHazard && this.nextWaterAt !== null && this.elapsed >= this.nextWaterAt - 2.4) {
+        this.waterHazard = {
+          startsAt: this.nextWaterAt,
+          endsAt: this.nextWaterAt + this.level.waterDuration,
+          fogged: false
+        };
+      }
+      if (!this.waterHazard) return;
+      if (this.elapsed >= this.waterHazard.startsAt && !this.waterHazard.fogged) {
+        this.fogUntil = Math.max(this.fogUntil, this.waterHazard.endsAt);
+        this.waterHazard.fogged = true;
+      }
+      if (this.elapsed >= this.waterHazard.endsAt) {
+        this.waterHazard = null;
+        this.nextWaterAt += this.level.waterInterval;
+      }
+    }
+
     isCaliperInDraftZone() {
       const hazard = this.hazard;
       if (!this.level.charcoalDrafts || !hazard || hazard.controlPosition === undefined
@@ -1801,9 +1891,10 @@
     }
 
     updateWaterLevel(dt) {
-      const surgeActive = this.hazard
-        && this.hazard.kind === "water"
-        && this.elapsed >= this.hazard.startsAt;
+      const surgeActive = Boolean(
+        (this.waterHazard && this.elapsed >= this.waterHazard.startsAt)
+        || (this.hazard && this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt)
+      );
       const target = clamp(this.level.waterBase + (surgeActive ? (this.level.waterSurge ?? 26) : 0), 0, 100);
       this.waterLevel += (target - this.waterLevel) * Math.min(1, dt * 1.8);
     }
@@ -1841,10 +1932,10 @@
         const finalLevel = this.levelIndex === LEVELS.length - 1;
         if (finalLevel) {
           this.status = "gameWon";
-          ui.overlayKicker.textContent = "ALL FIVE SHIFTS COMPLETE";
-          ui.overlayTitle.innerHTML = "MASTER OF THE<br><em>HEARTH</em>";
-          ui.overlayMessage.textContent = `Every casting cleared the line. Your final score is ${this.score.toLocaleString()}. The caliper rests.`;
-          ui.overlayButton.innerHTML = 'RUN IT AGAIN <span aria-hidden="true">↻</span>';
+          ui.overlayKicker.textContent = "FOUNDRY CHAMPIONSHIP · VICTORY";
+          ui.overlayTitle.innerHTML = "CHAMPION OF THE<br><em>FOUNDRY</em>";
+          ui.overlayMessage.textContent = `Both precision orders cleared the flooded line. You mastered the surges and charcoal drafts with a final score of ${this.score.toLocaleString()}. The foundry has a new champion.`;
+          ui.overlayButton.innerHTML = 'DEFEND YOUR TITLE <span aria-hidden="true">↻</span>';
         } else if (this.levelIndex === 0) {
           ui.overlayKicker.textContent = "APPRENTICE SHIFT COMPLETE";
           ui.overlayTitle.innerHTML = "APPRENTICE<br><em>APPROVED.</em>";
@@ -1876,6 +1967,32 @@
       const secondaryInTargetBand = this.level.multiNode && this.isWithinTolerance(this.caliper.secondaryGap, true);
       ui.level.innerHTML = `${String(levelNumber).padStart(2, "0")} <span>/ 05</span>`;
       ui.levelName.textContent = this.level.name;
+      ui.championshipObjectives.hidden = this.sortingObjectives.length === 0;
+      if (this.sortingObjectives.length > 0) {
+        [
+          {
+            objective: this.sortingObjectives[0],
+            card: ui.championshipObjectiveOne,
+            name: ui.championshipObjectiveOneName,
+            range: ui.championshipObjectiveOneRange,
+            status: ui.championshipObjectiveOneStatus
+          },
+          {
+            objective: this.sortingObjectives[1],
+            card: ui.championshipObjectiveTwo,
+            name: ui.championshipObjectiveTwoName,
+            range: ui.championshipObjectiveTwoRange,
+            status: ui.championshipObjectiveTwoStatus
+          }
+        ].forEach(({ objective, card, name, range, status }) => {
+          const current = objective.part === this.part;
+          name.textContent = objective.part.typeName.replace("TWIN-WIDTH ", "");
+          range.textContent = `${formatPreciseMm(objective.part.minimumWidth)}–${formatPreciseMm(objective.part.maximumWidth)} mm`;
+          status.textContent = objective.completed ? "SORTED" : current ? "ACTIVE" : "WAITING";
+          card.classList.toggle("is-complete", objective.completed);
+          card.classList.toggle("is-active", current && !objective.completed);
+        });
+      }
       ui.progress.innerHTML = LEVELS.map((_, index) => `<span class="${index < this.levelIndex ? "done" : index === this.levelIndex ? "current" : ""}"></span>`).join("");
       ui.progress.setAttribute("aria-valuenow", String(this.levelIndex));
       ui.timer.textContent = this.formatTime(this.remaining);
@@ -1939,7 +2056,7 @@
       ui.nodeCButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "C"));
       ui.nodeDButton.setAttribute("aria-pressed", String(this.caliper.selectedNode === "D"));
       ui.controlsHint.textContent = this.level.multiNode
-        ? "DRAG ANY NODE · A / B / C / D SELECT · ← → REPOSITION · R RESET"
+        ? `DRAG ANY NODE · A / B / C / D SELECT · ← → REPOSITION · R RESET${this.level.waterSurges ? " · W WIPE FLOOD" : ""}`
         : "DRAG NODES · A / B SELECT · ← → ADJUST · R RESET";
       ui.nodeSelectors.setAttribute("aria-label", this.level.multiNode
         ? "Select A or B for outer width, or C or D for shoulder width."
@@ -2015,34 +2132,46 @@
       }
 
       const waterLevel = Math.round(this.waterLevel);
-      ui.waterLevelLabel.textContent = this.level.charcoalDrafts ? "DRAFT VALVE PRESSURE" : "WATER CHANNEL LEVEL";
+      ui.waterLevelLabel.textContent = this.level.waterSurges
+        ? "WATER CHANNEL LEVEL"
+        : this.level.charcoalDrafts ? "DRAFT VALVE PRESSURE" : "WATER CHANNEL LEVEL";
       ui.waterLevelValue.textContent = `${waterLevel}%`;
       updateProgressBar(ui.waterLevelBar, waterLevel, 100);
       ui.waterLevelTrack.classList.toggle("is-high", waterLevel >= 70);
       ui.waterLevelTrack.setAttribute(
         "aria-label",
-        this.level.charcoalDrafts ? "Draft valve pressure" : "Water channel level"
+        this.level.waterSurges || !this.level.charcoalDrafts ? "Water channel level" : "Draft valve pressure"
       );
-      const waterSurge = this.hazard && this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt;
-      ui.waterLevelStatus.textContent = this.level.charcoalDrafts
-        ? this.hazard
-          ? this.elapsed >= this.hazard.startsAt ? "DRAFT VALVE CYCLING" : "GUST WARNING · VALVE ARMED"
-          : "BELLOWS STEADY"
-        : waterSurge
+      const waterSurge = Boolean(
+        (this.waterHazard && this.elapsed >= this.waterHazard.startsAt)
+        || (this.hazard && this.hazard.kind === "water" && this.elapsed >= this.hazard.startsAt)
+      );
+      if (this.level.waterSurges) {
+        ui.waterLevelStatus.textContent = waterSurge
           ? "SURGE ACTIVE"
-          : this.level.hazards === false
-          ? "STATIC · NO SURGES"
-          : waterLevel > this.level.waterBase + 3
-            ? "LEVEL RECEDING"
-            : waterLevel >= 70
-              ? "CHANNELS HIGH"
-              : "CHANNELS STEADY";
+          : `NEXT SURGE IN ${Math.max(0, Math.ceil(this.nextWaterAt - this.elapsed))}s`;
+      } else if (this.level.charcoalDrafts) {
+        ui.waterLevelStatus.textContent = this.hazard
+          ? this.elapsed >= this.hazard.startsAt ? "DRAFT VALVE CYCLING" : "GUST WARNING · VALVE ARMED"
+          : "BELLOWS STEADY";
+      } else if (waterSurge) {
+        ui.waterLevelStatus.textContent = "SURGE ACTIVE";
+      } else if (this.level.hazards === false) {
+        ui.waterLevelStatus.textContent = "STATIC · NO SURGES";
+      } else if (waterLevel > this.level.waterBase + 3) {
+        ui.waterLevelStatus.textContent = "LEVEL RECEDING";
+      } else if (waterLevel >= 70) {
+        ui.waterLevelStatus.textContent = "CHANNELS HIGH";
+      } else {
+        ui.waterLevelStatus.textContent = "CHANNELS STEADY";
+      }
       const tutorialReady = !this.tutorial || ["measure", "sort"].includes(this.tutorial.stage);
       ui.measure.disabled = this.status !== "playing" || this.caliper.measured || Boolean(this.partArrival) || !tutorialReady;
       ui.accept.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.reject.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.wipe.disabled = this.status !== "playing" || this.elapsed >= this.fogUntil;
-      ui.wipe.hidden = this.level.hazards === false || this.level.charcoalDrafts;
+      ui.wipe.hidden = this.level.hazards === false
+        || (this.level.charcoalDrafts && !this.level.waterSurges);
 
       if (this.caliper.measured) {
         ui.reading.innerHTML = `${formatMm(this.caliper.reading)}<small> mm</small>`;
@@ -2075,6 +2204,26 @@
       }
       this.refreshTutorial();
       this.refreshHazard();
+      this.refreshWaterSurgeStatus();
+    }
+
+    refreshWaterSurgeStatus() {
+      ui.waterSurgeStatus.hidden = !this.level.waterSurges;
+      if (!this.level.waterSurges) return;
+      const hazard = this.waterHazard;
+      const active = Boolean(hazard && this.elapsed >= hazard.startsAt);
+      ui.waterSurgeStatus.className = `water-surge-status ${active ? "active" : hazard ? "warning" : ""}`;
+      ui.waterSurgeIcon.textContent = active ? "≈" : hazard ? "!" : "⌁";
+      ui.waterSurgeTitle.textContent = active
+        ? "RISING WATER · ACTIVE"
+        : hazard ? "WATER SURGE WARNING" : "CHANNELS STEADY";
+      ui.waterSurgeMessage.textContent = active
+        ? "Scale submerged. Press W to clear it."
+        : hazard ? "A surge is imminent. Prepare to wipe the scale." : "Water rises every 10 seconds.";
+      const countdown = hazard
+        ? active ? hazard.endsAt - this.elapsed : hazard.startsAt - this.elapsed
+        : this.nextWaterAt - this.elapsed;
+      ui.waterSurgeCountdown.textContent = `${Math.max(0, Math.ceil(countdown))}s`;
     }
 
     refreshHazard() {
@@ -2827,6 +2976,76 @@
         ctx.fillRect(x + 10, 258, 104, 8);
         ctx.fillStyle = "rgba(228, 112, 52, .22)";
         ctx.fillRect(x + 21, 267, 80, 5);
+      } else if (layout.feature === "championshipControls") {
+        const ramOffset = Math.sin(time * 2.4) * 8;
+        const wheelX = x + 61;
+        const wheelY = 215;
+        ctx.fillStyle = "#30342f";
+        ctx.fillRect(x + 8, 142, 13, 184);
+        ctx.fillRect(x + 102, 142, 13, 184);
+        ctx.fillStyle = "#77796e";
+        ctx.fillRect(x, 140, 123, 10);
+        ctx.fillStyle = "#484d46";
+        ctx.fillRect(x + 45, 154, 30, 82);
+        ctx.fillStyle = "#bd8750";
+        ctx.fillRect(x + 55, 169 + ramOffset, 11, 77);
+        ctx.fillStyle = "#777b70";
+        ctx.fillRect(x + 38, 243 + ramOffset, 45, 11);
+        ctx.fillStyle = "#454a43";
+        ctx.fillRect(x + 18, 281, 90, 8);
+        ctx.strokeStyle = "#8b8e80";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(wheelX, wheelY, 27, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#c19a67";
+        ctx.lineWidth = 2;
+        for (let spoke = 0; spoke < 6; spoke += 1) {
+          const angle = time * 1.2 + spoke * Math.PI / 3;
+          ctx.beginPath();
+          ctx.moveTo(wheelX, wheelY);
+          ctx.lineTo(wheelX + Math.cos(angle) * 24, wheelY + Math.sin(angle) * 24);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#c57a46";
+        ctx.beginPath();
+        ctx.arc(wheelX, wheelY, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        const channelY = layout.channelY;
+        const waterSurface = channelY + 32 - (5 + this.waterLevel * 0.24);
+        const leverPositions = [x + 25, x + 61, x + 97];
+        ctx.fillStyle = "#242b29";
+        ctx.fillRect(x - 15, channelY + 1, 150, 33);
+        ctx.strokeStyle = "#777a70";
+        ctx.strokeRect(x - 15, channelY + 1, 150, 33);
+        leverPositions.forEach((leverX, index) => {
+          const swing = Math.sin(time * 1.8 + index * 1.5) * 7;
+          ctx.strokeStyle = "#b08d61";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(leverX, channelY + 8);
+          ctx.lineTo(leverX + swing, channelY + 29);
+          ctx.stroke();
+          ctx.fillStyle = "#b0aa94";
+          ctx.beginPath();
+          ctx.arc(leverX + swing, channelY + 29, 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = "rgba(65, 143, 151, .48)";
+        ctx.fillRect(x - 15, waterSurface, 150, channelY + 34 - waterSurface);
+        ctx.strokeStyle = "rgba(164, 221, 216, .72)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x - 15, waterSurface);
+        ctx.quadraticCurveTo(x + 24, waterSurface - 2, x + 61, waterSurface);
+        ctx.quadraticCurveTo(x + 99, waterSurface + 2, x + 135, waterSurface);
+        ctx.stroke();
+        ctx.fillStyle = "#99d4d1";
+        ctx.font = "6px 'DM Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("LOWER CONTROLS · SUBMERGED", x + 60, 516);
+        ctx.textAlign = "left";
       } else if (layout.feature === "wheel") {
         const centerX = x + 33;
         const centerY = 229;
@@ -3420,6 +3639,19 @@
             : this.level.charcoalDrafts
               ? "STEER CLEAR · MEASURE WHEN SAFE"
               : this.level.multiNode ? "RECHECK THE SELECTED JAW" : "WATCH THE SELECTED NODE", 534, 121);
+      }
+      if (this.waterHazard) {
+        const warning = this.elapsed < this.waterHazard.startsAt;
+        const color = warning ? "#e4b66e" : "#8dcfd0";
+        ctx.fillStyle = "rgba(25, 27, 24, .9)";
+        ctx.fillRect(274, 91, 224, 41);
+        ctx.strokeStyle = color;
+        ctx.strokeRect(274, 91, 224, 41);
+        ctx.fillStyle = color;
+        ctx.font = "8px 'DM Mono', monospace";
+        ctx.fillText(warning ? "WATER SURGE INCOMING" : "FLOOD SURGE · ACTIVE", 286, 106);
+        ctx.fillStyle = "#aaa99d";
+        ctx.fillText(warning ? "PREPARE TO WIPE THE SCALE" : "[W] CLEAR WATER FROM GLASS", 286, 121);
       }
       if (this.flash && this.elapsed < this.flash.until) {
         const alpha = clamp((this.flash.until - this.elapsed) * 2, 0, 1);

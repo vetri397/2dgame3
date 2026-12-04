@@ -104,12 +104,12 @@
           <p class="dialog-intro">Every room has a different rhythm. Select a shift to start there.</p>
           <div class="level-card-list">
             <button class="level-card" type="button" data-level="0"><span class="level-card-number">01</span><span><strong>THE BLACKSMITH APPRENTICE</strong><small>EASY <i>·</i> ±0.50 mm <i>·</i> 4 castings</small></span><b>→</b></button>
-            <button class="level-card" type="button" data-level="1" disabled aria-disabled="true" aria-describedby="levelTwoLockNote"><span class="level-card-number">02</span><span><strong>FLOODED FOUNDRY</strong><small>HARD <i>·</i> ±0.22 mm <i>·</i> 8 castings</small><span class="level-lock-note" id="levelTwoLockNote">LOCKED · CLEAR THE APPRENTICE SHIFT</span></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="1" disabled aria-disabled="true" aria-describedby="levelTwoLockNote"><span class="level-card-number">02</span><span><strong>QUENCHED FOUNDRY</strong><small>HARD <i>·</i> ±0.22 mm <i>·</i> 8 castings</small><span class="level-lock-note" id="levelTwoLockNote">LOCKED · CLEAR THE APPRENTICE SHIFT</span></span><b>→</b></button>
             <button class="level-card" type="button" data-level="2"><span class="level-card-number">03</span><span><strong>HAMMER GALLERY</strong><small>±0.35 mm <i>·</i> 8 castings <i>·</i> Demanding</small></span><b>→</b></button>
             <button class="level-card" type="button" data-level="3" disabled aria-disabled="true" aria-describedby="levelFourLockNote"><span class="level-card-number">04</span><span><strong>CHARCOAL DANGER</strong><small>HARD <i>·</i> ±0.16 mm <i>·</i> 10 castings</small><span class="level-lock-note" id="levelFourLockNote">LOCKED · CLEAR LEVEL 03</span></span><b>→</b></button>
-            <button class="level-card" type="button" data-level="4"><span class="level-card-number">05</span><span><strong>THE DEEP HEARTH</strong><small>±0.25 mm <i>·</i> 10 castings <i>·</i> Masterwork</small></span><b>→</b></button>
+            <button class="level-card" type="button" data-level="4" disabled aria-disabled="true" aria-describedby="levelFiveLockNote"><span class="level-card-number">05</span><span><strong>FLOODED FOUNDRY</strong><small>VERY HARD <i>·</i> ±0.04–0.06 mm <i>·</i> CHAMPIONSHIP</small><span class="level-lock-note" id="levelFiveLockNote">LOCKED · CLEAR LEVEL 04</span></span><b>→</b></button>
           </div>
-          <p class="dialog-footnote">Clear the Apprentice shift to unlock the Flooded Foundry. Clear Level 3 to unlock Charcoal Danger.</p>
+          <p class="dialog-footnote">Clear the Apprentice shift to unlock Quenched Foundry. Clear Level 3 to unlock Charcoal Danger; clear Level 4 to enter the championship.</p>
         </dialog>
 
         <dialog class="menu-dialog info-dialog" id="howToPlayDialog" aria-labelledby="howToPlayTitle">
@@ -249,6 +249,21 @@
             <div class="tutorial-heading"><span id="tutorialHeading">THE BLACKSMITH APPRENTICE</span><strong id="tutorialStep">STEP 1 / 4</strong></div>
             <p id="tutorialInstruction">Node A sets the left jaw. Move it right to the part's left edge by dragging, or press A then →.</p>
           </section>
+          <section class="championship-objectives" id="championshipObjectives" aria-label="Championship sorting objectives" hidden>
+            <div class="championship-objectives-heading"><span>FINAL CHAMPIONSHIP</span><strong>TWO-PART ORDER</strong></div>
+            <div class="championship-objective" id="championshipObjectiveOne">
+              <span>OBJECTIVE 01</span>
+              <strong id="championshipObjectiveOneName">METAL PLATE</strong>
+              <small id="championshipObjectiveOneRange">—</small>
+              <b id="championshipObjectiveOneStatus">UP NEXT</b>
+            </div>
+            <div class="championship-objective" id="championshipObjectiveTwo">
+              <span>OBJECTIVE 02</span>
+              <strong id="championshipObjectiveTwoName">THICK STEEL BAR</strong>
+              <small id="championshipObjectiveTwoRange">—</small>
+              <b id="championshipObjectiveTwoStatus">WAITING</b>
+            </div>
+          </section>
           <section class="spec-panel">
             <div class="section-heading">
               <span class="section-index">01</span>
@@ -358,6 +373,11 @@
                 <p id="hazardMessage">Keep an eye on the coals.</p>
               </div>
               <span class="hazard-countdown" id="hazardCountdown">—</span>
+            </div>
+            <div class="water-surge-status" id="waterSurgeStatus" role="status" aria-live="polite" hidden>
+              <span class="water-surge-icon" id="waterSurgeIcon" aria-hidden="true">≈</span>
+              <div><strong id="waterSurgeTitle">CHANNELS STEADY</strong><p id="waterSurgeMessage">Water surge cycle ready.</p></div>
+              <span class="water-surge-countdown" id="waterSurgeCountdown">10s</span>
             </div>
             <div class="water-gauge">
               <div class="water-gauge-heading"><span>WATER CHANNEL LEVEL</span><strong id="waterLevelValue">18%</strong></div>
