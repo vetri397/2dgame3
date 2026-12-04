@@ -409,6 +409,9 @@
       this.enabled = true;
       this.volume = 0.45;
       this.context = null;
+      this.noiseBuffer = null;
+      this.lastPlayed = new Map();
+      this.sounds = null;
     }
 
     setVolume(value) {
@@ -421,37 +424,151 @@
       if (!AudioContext) return;
       if (!this.context) this.context = new AudioContext();
 
-      const sounds = {
-        click: [560, 0.045, "triangle"],
-        menu: [740, 0.12, "sine"],
-        start: [440, 0.2, "triangle"],
-        measure: [880, 0.09, "sine"],
-        success: [990, 0.18, "sine"],
-        mistake: [175, 0.2, "triangle"]
-      };
-      const [frequency, duration, waveform] = sounds[kind] || sounds.click;
-      const playTone = () => {
-        const now = this.context.currentTime;
-        const oscillator = this.context.createOscillator();
-        const gain = this.context.createGain();
-        oscillator.type = waveform;
-        oscillator.frequency.setValueAtTime(frequency, now);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, this.volume * 0.07), now + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-        oscillator.connect(gain);
-        gain.connect(this.context.destination);
-        oscillator.start(now);
-        oscillator.stop(now + duration + 0.01);
+      const sounds = this.sounds || (this.sounds = {
+        click: { cooldown: 0.045, tones: [{ frequency: 560, duration: 0.045, waveform: "triangle", level: 0.12 }] },
+        menu: { cooldown: 0.08, tones: [{ frequency: 740, duration: 0.12, waveform: "sine", level: 0.14 }] },
+        start: { cooldown: 0.15, tones: [{ frequency: 440, duration: 0.2, waveform: "triangle", level: 0.16 }] },
+        measure: { cooldown: 0.08, tones: [{ frequency: 880, duration: 0.09, waveform: "sine", level: 0.13 }] },
+        measureCorrect: {
+          cooldown: 0.12,
+          tones: [
+            { frequency: 880, duration: 0.16, waveform: "sine", level: 0.16 },
+            { frequency: 1175, duration: 0.18, waveform: "sine", level: 0.11, delay: 0.035 }
+          ]
+        },
+        measureIncorrect: {
+          cooldown: 0.16,
+          tones: [
+            { frequency: 220, duration: 0.22, waveform: "triangle", level: 0.2, slideTo: 165 },
+            { frequency: 175, duration: 0.18, waveform: "sine", level: 0.11, delay: 0.035 }
+          ]
+        },
+        caliper: {
+          cooldown: 0.1,
+          tones: [{ frequency: 1450, duration: 0.035, waveform: "square", level: 0.075, slideTo: 920 }]
+        },
+        clank: {
+          cooldown: 0.12,
+          noise: { duration: 0.16, frequency: 1500, filter: "highpass", level: 0.22 },
+          tones: [{ frequency: 390, duration: 0.13, waveform: "triangle", level: 0.13, slideTo: 190 }]
+        },
+        furnace: {
+          cooldown: 4,
+          noise: { duration: 0.42, frequency: 360, filter: "lowpass", level: 0.12 },
+          tones: [{ frequency: 92, duration: 0.34, waveform: "sine", level: 0.06, slideTo: 78 }]
+        },
+        bellows: {
+          cooldown: 1.8,
+          noise: { duration: 0.42, frequency: 680, filter: "lowpass", level: 0.17 },
+          tones: [{ frequency: 115, duration: 0.3, waveform: "sine", level: 0.07, slideTo: 145 }]
+        },
+        water: {
+          cooldown: 1.5,
+          noise: { duration: 0.44, frequency: 520, filter: "lowpass", level: 0.2 },
+          tones: [{ frequency: 205, duration: 0.28, waveform: "sine", level: 0.09, slideTo: 115 }]
+        },
+        alarm: {
+          cooldown: 1.8,
+          tones: [
+            { frequency: 880, duration: 0.1, waveform: "square", level: 0.12 },
+            { frequency: 1175, duration: 0.11, waveform: "square", level: 0.1, delay: 0.13 }
+          ]
+        },
+        draft: {
+          cooldown: 1.5,
+          noise: { duration: 0.42, frequency: 760, filter: "bandpass", level: 0.19 },
+          tones: [{ frequency: 165, duration: 0.3, waveform: "sine", level: 0.07, slideTo: 100 }]
+        },
+        success: {
+          cooldown: 0.12,
+          tones: [
+            { frequency: 740, duration: 0.15, waveform: "sine", level: 0.14 },
+            { frequency: 990, duration: 0.2, waveform: "sine", level: 0.13, delay: 0.045 }
+          ]
+        },
+        mistake: {
+          cooldown: 0.15,
+          tones: [{ frequency: 175, duration: 0.2, waveform: "triangle", level: 0.18, slideTo: 135 }]
+        },
+        victory: {
+          cooldown: 0.5,
+          tones: [
+            { frequency: 523, duration: 0.23, waveform: "sine", level: 0.14 },
+            { frequency: 659, duration: 0.23, waveform: "sine", level: 0.14, delay: 0.17 },
+            { frequency: 784, duration: 0.35, waveform: "sine", level: 0.16, delay: 0.34 }
+          ]
+        },
+        defeat: {
+          cooldown: 0.5,
+          tones: [
+            { frequency: 330, duration: 0.25, waveform: "triangle", level: 0.14 },
+            { frequency: 220, duration: 0.36, waveform: "triangle", level: 0.16, delay: 0.2, slideTo: 165 }
+          ]
+        }
+      });
+
+      const sound = sounds[kind] || sounds.click;
+      const now = this.context.currentTime;
+      const lastPlayed = this.lastPlayed.get(kind) ?? -Infinity;
+      if (now - lastPlayed < sound.cooldown) return;
+      this.lastPlayed.set(kind, now);
+      const playSound = () => {
+        if (!this.enabled || this.volume === 0) return;
+        const startAt = this.context.currentTime;
+        if (sound.noise) this.playNoise(sound.noise, startAt);
+        sound.tones.forEach((tone) => this.playTone(tone, startAt));
       };
 
       if (this.context.state === "suspended") {
-        this.context.resume().then(playTone).catch((error) => {
+        this.context.resume().then(playSound).catch((error) => {
           console.error("Could not resume forge audio.", error);
         });
       } else {
-        playTone();
+        playSound();
       }
+    }
+
+    playTone(tone, startAt) {
+      const now = startAt + (tone.delay ?? 0);
+      const endAt = now + tone.duration;
+      const oscillator = this.context.createOscillator();
+      const gain = this.context.createGain();
+      oscillator.type = tone.waveform;
+      oscillator.frequency.setValueAtTime(tone.frequency, now);
+      if (tone.slideTo) oscillator.frequency.exponentialRampToValueAtTime(tone.slideTo, endAt);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, this.volume * 0.25 * tone.level), now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
+      oscillator.connect(gain);
+      gain.connect(this.context.destination);
+      oscillator.start(now);
+      oscillator.stop(endAt + 0.01);
+    }
+
+    playNoise(noise, startAt) {
+      if (!this.noiseBuffer) {
+        const bufferLength = Math.floor(this.context.sampleRate * 0.5);
+        this.noiseBuffer = this.context.createBuffer(1, bufferLength, this.context.sampleRate);
+        const samples = this.noiseBuffer.getChannelData(0);
+        for (let index = 0; index < samples.length; index += 1) {
+          samples[index] = Math.random() * 2 - 1;
+        }
+      }
+      const source = this.context.createBufferSource();
+      const filter = this.context.createBiquadFilter();
+      const gain = this.context.createGain();
+      const endAt = startAt + noise.duration;
+      source.buffer = this.noiseBuffer;
+      filter.type = noise.filter;
+      filter.frequency.setValueAtTime(noise.frequency, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, this.volume * 0.25 * noise.level), startAt + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.context.destination);
+      source.start(startAt);
+      source.stop(endAt + 0.01);
     }
   }
 
@@ -617,6 +734,9 @@
       this.sortingObjectives = [];
       this.partArrival = null;
       this.impactEffects = [];
+      this.waterSplashEffects = [];
+      this.shakeUntil = 0;
+      this.shakeIntensity = 0;
       this.tutorial = null;
       this.interactiveTutorial = this.createInteractiveTutorialState();
       this.partDelivered = false;
@@ -899,6 +1019,9 @@
         canvas.setPointerCapture(event.pointerId);
         const previousPosition = this.caliper.getNode(node.id);
         this.caliper.setNode(node.id, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
+        if (Math.abs(this.caliper.getNode(node.id) - previousPosition) > 0.001) {
+          this.sound.play("caliper");
+        }
         this.noteTutorialAdjustment(node.id, previousPosition);
         this.refreshUI();
       });
@@ -907,6 +1030,9 @@
         const point = this.canvasPoint(event);
         const previousPosition = this.caliper.getNode(this.draggingNode);
         this.caliper.setNode(this.draggingNode, (point.x - this.dragOffsetX - ANCHOR_X - 5) / PIXELS_PER_MM);
+        if (Math.abs(this.caliper.getNode(this.draggingNode) - previousPosition) > 0.001) {
+          this.sound.play("caliper");
+        }
         this.noteTutorialAdjustment(this.draggingNode, previousPosition);
         this.refreshUI();
       });
@@ -1411,6 +1537,9 @@
       this.sorting = null;
       this.partArrival = null;
       this.impactEffects = [];
+      this.waterSplashEffects = [];
+      this.shakeUntil = 0;
+      this.shakeIntensity = 0;
       this.tutorial = this.levelIndex === 0
         ? { stage: "nodeA", nodesMoved: { A: false, B: false } }
         : null;
@@ -1463,6 +1592,9 @@
       const node = this.caliper.selectedNode;
       const previousPosition = this.caliper.getNode(node);
       this.caliper.adjust(amount);
+      if (Math.abs(this.caliper.getNode(node) - previousPosition) > 0.001) {
+        this.sound.play("caliper");
+      }
       this.noteTutorialAdjustment(node, previousPosition);
     }
 
@@ -1504,6 +1636,7 @@
       this.status = "playing";
       ui.overlay.classList.add("hidden");
       ui.overlay.setAttribute("aria-hidden", "true");
+      this.sound.play("furnace");
       this.refreshUI();
     }
 
@@ -1524,13 +1657,17 @@
       if (this.tutorial && this.tutorial.stage === "measure") {
         this.tutorial.stage = "sort";
       }
-      this.sound.play("measure");
       const metrics = this.getMeasurementMetrics();
       this.caliper.lastInsideSpec = this.isWithinTolerance(metrics.measuredWidth);
       this.caliper.lastSecondaryInsideSpec = this.level.multiNode
         && this.isWithinTolerance(metrics.secondaryWidth, true);
       this.caliper.lastAccurate = metrics.error <= this.level.accuracy;
       this.caliper.lastClassificationMatches = this.measurementMatchesPart(metrics.measuredWidth, metrics.secondaryWidth);
+      this.sound.play(
+        this.caliper.lastAccurate && this.caliper.lastClassificationMatches
+          ? "measureCorrect"
+          : "measureIncorrect"
+      );
       this.measurementsAttempted += 1;
       this.measurementAt = this.elapsed;
       const scoring = this.getScoringValues();
@@ -1778,9 +1915,9 @@
 
       if (!this.ambientMotion || this.level.staticWorkshop) {
         this.impactEffects.length = 0;
+        this.waterSplashEffects.length = 0;
         return;
       }
-      if (!this.impactEffects.length) return;
       for (const effect of this.impactEffects) {
         effect.age += dt;
         for (const spark of effect.sparks) {
@@ -1790,6 +1927,45 @@
         }
       }
       this.impactEffects = this.impactEffects.filter((effect) => effect.age < effect.duration);
+      for (const effect of this.waterSplashEffects) {
+        effect.age += dt;
+        for (const drop of effect.drops) {
+          drop.x += drop.vx * dt;
+          drop.y += drop.vy * dt;
+          drop.vy += 180 * dt;
+        }
+      }
+      this.waterSplashEffects = this.waterSplashEffects.filter((effect) => effect.age < effect.duration);
+    }
+
+    startScreenShake(intensity = 3, duration = 0.28) {
+      const reducedMotion = window.matchMedia
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!this.ambientMotion || reducedMotion) return;
+      this.shakeStartedAt = this.elapsed;
+      this.shakeUntil = Math.max(this.shakeUntil, this.elapsed + duration);
+      this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    }
+
+    createWaterSplash() {
+      if (!this.ambientMotion || this.level.staticWorkshop) return;
+      const layout = this.getWorkshopLayout();
+      const channel = layout.channels[0];
+      const originX = channel.x + channel.width / 2;
+      const originY = layout.channelY + 25;
+      this.waterSplashEffects.push({
+        x: originX,
+        y: originY,
+        age: 0,
+        duration: 0.72,
+        drops: Array.from({ length: 14 }, () => ({
+          x: originX,
+          y: originY,
+          vx: randomBetween(-100, 100),
+          vy: randomBetween(-125, -55),
+          size: randomBetween(1, 3)
+        }))
+      });
     }
 
     createMetalImpact(zone, correct) {
@@ -1853,6 +2029,7 @@
       if (sorting.accept) this.acceptedParts += 1;
       else this.rejectedParts += 1;
 
+      this.sound.play("clank");
       if (sorting.correctDecision) {
         this.sound.play("success");
         this.combo += 1;
@@ -1888,6 +2065,7 @@
           if (this.levelIndex === 2) this.unlockLevel(4);
           if (this.levelIndex === 3) this.unlockLevel(5);
           this.status = "levelClear";
+          this.sound.play("victory");
           this.showOverlay();
         } else {
           this.nextPart();
@@ -1961,6 +2139,7 @@
           kind: this.level.charcoalDrafts || this.hazardNumber % 2 !== 0 ? "draft" : "water",
           startsAt: this.nextHazardAt,
           endsAt: this.nextHazardAt + (this.level.draftDuration ?? 2.8),
+          activated: false,
           fogged: false,
           exposure: 0,
           penalized: false,
@@ -1990,10 +2169,22 @@
           this.hazard.zoneRadius = 0.85;
           this.draftNudgeAt = this.hazard.startsAt;
         }
+        this.sound.play("alarm");
+        if (this.hazard.kind === "draft") this.sound.play("bellows");
       }
 
       if (!this.hazard) return;
       const hazardActive = this.elapsed >= this.hazard.startsAt;
+      if (hazardActive && !this.hazard.activated) {
+        this.hazard.activated = true;
+        if (this.hazard.kind === "water") {
+          this.sound.play("water");
+          this.createWaterSplash();
+        } else {
+          this.sound.play("draft");
+        }
+        this.startScreenShake(this.hazard.kind === "water" ? 3.2 : 2.4);
+      }
       const draftActive = this.hazard.kind === "draft" && hazardActive;
       if (draftActive && this.level.charcoalDrafts) {
         if (!this.hazard.penalized && this.isCaliperInDraftZone()) {
@@ -2042,16 +2233,22 @@
         this.waterHazard = {
           startsAt: this.nextWaterAt,
           endsAt: this.nextWaterAt + this.level.waterDuration,
+          activated: false,
           fogged: false,
           kind: "water",
           penalized: false,
           avoided: false
         };
+        this.sound.play("alarm");
       }
       if (!this.waterHazard) return;
       if (this.elapsed >= this.waterHazard.startsAt && !this.waterHazard.fogged) {
         this.fogUntil = Math.max(this.fogUntil, this.waterHazard.endsAt);
         this.waterHazard.fogged = true;
+        this.waterHazard.activated = true;
+        this.sound.play("water");
+        this.createWaterSplash();
+        this.startScreenShake(3.2);
       }
       if (this.elapsed >= this.waterHazard.endsAt) {
         if (!this.waterHazard.avoided) {
@@ -2148,6 +2345,7 @@
       this.status = "gameOver";
       this.gameOverReason = reason;
       this.levelRating = this.getPerformanceRating();
+      this.sound.play("defeat");
       this.showOverlay();
       this.refreshUI();
     }
@@ -2597,10 +2795,23 @@
 
     draw(time) {
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.save();
+      if (this.elapsed < this.shakeUntil && this.ambientMotion) {
+        const progress = clamp(
+          (this.elapsed - this.shakeStartedAt) / Math.max(0.01, this.shakeUntil - this.shakeStartedAt),
+          0,
+          1
+        );
+        const decay = 1 - progress;
+        const offsetX = Math.sin(time * 73) * this.shakeIntensity * decay;
+        const offsetY = Math.cos(time * 61) * this.shakeIntensity * 0.55 * decay;
+        ctx.translate(offsetX, offsetY);
+      }
       this.drawBackground(time);
       this.drawWorkshop(time);
       this.drawSortingZones();
       this.drawAtmosphere(time);
+      this.drawWaterSplashes();
       this.drawSceneLabels();
       this.drawPart(time);
       this.drawMetalImpacts();
@@ -2608,6 +2819,7 @@
       this.drawCharcoalDraft(time);
       this.drawStatus(time);
       if (this.elapsed < this.fogUntil && this.status === "playing") this.drawWaterFog(time);
+      ctx.restore();
     }
 
     drawBackground(time) {
@@ -2695,6 +2907,28 @@
         ctx.fill();
       });
       ctx.globalAlpha = 1;
+    }
+
+    drawWaterSplashes() {
+      if (!this.waterSplashEffects.length || !this.ambientMotion || this.level.staticWorkshop) return;
+      ctx.save();
+      for (const effect of this.waterSplashEffects) {
+        const progress = effect.age / effect.duration;
+        const alpha = 1 - progress;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = "rgba(140, 218, 223, .8)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(effect.x, effect.y, 5 + progress * 24, 2 + progress * 6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#9ce3e5";
+        for (const drop of effect.drops) {
+          ctx.beginPath();
+          ctx.arc(drop.x, drop.y, drop.size * alpha, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
     }
 
     drawPlatform(layout) {
@@ -3579,7 +3813,11 @@
         ctx.lineTo(x, y + 9);
       }
       ctx.closePath();
+      ctx.save();
+      ctx.shadowColor = "rgba(255, 133, 57, .58)";
+      ctx.shadowBlur = this.ambientMotion ? 12 + Math.sin(time * 4) * 2 : 6;
       ctx.fill();
+      ctx.restore();
       if (this.level.multiNode) {
         const shoulderWidth = this.part.secondaryExactWidth * PIXELS_PER_MM;
         const shoulderX = x + (actualWidth - shoulderWidth) / 2;
