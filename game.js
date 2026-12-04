@@ -64,7 +64,21 @@
       multiNode: true,
       partTypes: ["plate", "bar", "irregular"]
     },
-    { name: "HAMMER GALLERY", difficulty: "DEMANDING", tolerance: 0.35, accuracy: 0.23, quota: 8, seconds: 68, hazardInterval: 10.5, waterBase: 39 },
+    {
+      name: "HAMMER GALLERY",
+      difficulty: "DEMANDING",
+      tolerance: 0.35,
+      accuracy: 0.23,
+      quota: 8,
+      seconds: 68,
+      hazards: false,
+      waterSurges: true,
+      firstWaterSurgeAt: 10,
+      waterInterval: 10,
+      waterDuration: 4,
+      waterBase: 39,
+      waterSurge: 34
+    },
     {
       name: "CHARCOAL DANGER",
       difficulty: "HARD",
@@ -2197,7 +2211,7 @@
     }
 
     updateHazards(dt) {
-      if (this.level.hazards === false) {
+      if (this.level.hazards === false && !this.level.waterSurges) {
         this.hazard = null;
         this.waterHazard = null;
         this.fogUntil = 0;
@@ -2206,6 +2220,10 @@
       if (this.level.waterSurges) {
         this.updateWaterHazard();
         if (this.status !== "playing") return;
+      }
+      if (this.level.hazards === false) {
+        this.hazard = null;
+        return;
       }
       const warningLead = this.level.charcoalDrafts ? 2.6 : 2.4;
       if (!this.hazard && this.elapsed >= this.nextHazardAt - warningLead) {
@@ -2756,7 +2774,7 @@
       ui.accept.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.reject.disabled = this.status !== "playing" || !this.caliper.measured || Boolean(this.sorting);
       ui.wipe.disabled = this.status !== "playing" || this.elapsed >= this.fogUntil;
-      ui.wipe.hidden = this.level.hazards === false
+      ui.wipe.hidden = (this.level.hazards === false && !this.level.waterSurges)
         || (this.level.charcoalDrafts && !this.level.waterSurges);
 
       if (this.caliper.measured) {
@@ -2814,11 +2832,29 @@
 
     refreshHazard() {
       ui.hazard.className = "hazard-status";
-      if (this.level.hazards === false) {
+      if (this.level.hazards === false && !this.level.waterSurges) {
         ui.hazardIcon.textContent = "✓";
         ui.hazardTitle.textContent = "APPRENTICE TRAINING";
         ui.hazardMessage.textContent = "No charcoal drafts or rising water hazards.";
         ui.hazardCountdown.textContent = "OFF";
+        return;
+      }
+      if (this.level.hazards === false && this.level.waterSurges) {
+        const hazard = this.waterHazard;
+        const active = Boolean(hazard && this.elapsed >= hazard.startsAt);
+        ui.hazard.classList.add("water");
+        if (active || hazard) ui.hazard.classList.add(active ? "active" : "warning");
+        ui.hazardIcon.textContent = active ? "≈" : hazard ? "!" : "⌁";
+        ui.hazardTitle.textContent = active
+          ? "RISING WATER SURGE"
+          : hazard ? "WATER SURGE WARNING" : "CHANNELS STEADY";
+        ui.hazardMessage.textContent = active
+          ? "The rising channel fogs the scale. Wipe it clear."
+          : hazard ? "Water is climbing. Prepare to wipe the scale." : "A surge rises every 10 seconds.";
+        const nextChange = hazard
+          ? active ? hazard.endsAt : hazard.startsAt
+          : this.nextWaterAt;
+        ui.hazardCountdown.textContent = `${Math.max(0, Math.ceil(nextChange - this.elapsed))}s`;
         return;
       }
       if (!this.hazard) {
