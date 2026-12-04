@@ -223,7 +223,18 @@ button { font: inherit; }
 }
 .game-overlay.hidden { visibility: hidden; opacity: 0; pointer-events: none; }
 .overlay-panel { width: min(480px, 100%); text-align: center; }
+.game-overlay.is-victory .overlay-panel, .game-overlay.is-defeat .overlay-panel {
+  width: min(660px, 100%);
+  padding: 22px;
+  border: 1px solid #6c5138;
+  background: linear-gradient(145deg, rgba(39, 38, 31, .97), rgba(24, 27, 25, .97));
+  box-shadow: 0 18px 70px rgba(0,0,0,.4), inset 0 1px rgba(255,255,255,.035);
+}
+.game-overlay.is-victory .overlay-panel { border-color: #697849; }
+.game-overlay.is-defeat .overlay-panel { border-color: #774c3c; }
 .overlay-kicker { color: var(--ember-light); font: 9px var(--mono); letter-spacing: 2px; }
+.game-overlay.is-victory .overlay-kicker { color: #b7c98a; }
+.game-overlay.is-defeat .overlay-kicker { color: #e58b71; }
 .overlay-panel h1 {
   margin: 15px 0 10px;
   font: 700 clamp(38px, 6vw, 66px)/.86 var(--display);
@@ -231,6 +242,25 @@ button { font: inherit; }
 }
 .overlay-panel h1 em { color: var(--ember); font-style: normal; }
 .overlay-panel p { max-width: 395px; margin: 18px auto 22px; color: #b6b5aa; font-size: 13px; line-height: 1.7; }
+.overlay-results {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 18px;
+  border: 1px solid #3e423a;
+  background: #3e423a;
+  text-align: left;
+}
+.overlay-results[hidden], .overlay-actions button[hidden] { display: none; }
+.overlay-results > div { min-width: 0; padding: 10px 8px; background: #202320; }
+.overlay-results span, .overlay-results strong { display: block; }
+.overlay-results span { min-height: 18px; color: #91958a; font: 6px/1.45 var(--mono); letter-spacing: .45px; }
+.overlay-results strong { overflow: hidden; margin-top: 5px; color: #e5dfd2; font: 600 13px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.overlay-results .rating-bronze { color: #c28c61; }
+.overlay-results .rating-silver { color: #c4c9c4; }
+.overlay-results .rating-gold { color: #e6c477; }
+.overlay-results .rating-perfect { color: #b8d39a; }
+.overlay-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; }
 .primary-button {
   min-width: 190px;
   padding: 13px 18px;
@@ -244,6 +274,19 @@ button { font: inherit; }
 }
 .primary-button:hover { background: #f19657; transform: translateY(-2px); }
 .primary-button span { margin-left: 15px; font-size: 17px; vertical-align: -1px; }
+.secondary-button {
+  min-width: 130px;
+  min-height: 43px;
+  padding: 11px 15px;
+  border: 1px solid #53574e;
+  background: #292d29;
+  color: #d3d0c4;
+  font: 600 10px var(--mono);
+  letter-spacing: .7px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, transform .15s;
+}
+.secondary-button:hover { border-color: #b98354; background: #36362e; transform: translateY(-2px); }
 .overlay-footnote { display: block; margin-top: 20px; color: #777a72; font: 8px var(--mono); letter-spacing: .7px; }
 
 .work-sidebar { display: flex; min-width: 0; flex-direction: column; gap: 11px; }
@@ -486,6 +529,13 @@ kbd { padding: 2px 4px; border: 1px solid rgba(220, 220, 200, .2); color: #9a9b9
   .footer-bar span:last-child { white-space: nowrap; }
   .canvas-corner-note { font-size: 6px; }
   .overlay-panel p { font-size: 11px; }
+  .game-overlay.is-victory .overlay-panel, .game-overlay.is-defeat .overlay-panel { padding: 15px; }
+  .overlay-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overlay-results > div { padding: 7px; }
+  .overlay-results span { font-size: 5px; }
+  .overlay-results strong { font-size: 11px; }
+  .overlay-actions { gap: 6px; }
+  .overlay-actions .primary-button, .overlay-actions .secondary-button { min-width: min(130px, 100%); padding: 10px; font-size: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

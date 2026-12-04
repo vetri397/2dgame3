@@ -262,7 +262,18 @@
               <span class="overlay-kicker" id="overlayKicker">PRECISION FOUNDRY · EST. 1894</span>
               <h1 id="overlayTitle">CINDER-HEARTH<br><em>CALIPER</em></h1>
               <p id="overlayMessage">The furnace is hot and the line is moving. Measure each casting, then sort it inside or outside spec.</p>
-              <button class="primary-button" id="overlayButton" type="button">BEGIN SHIFT <span aria-hidden="true">→</span></button>
+              <div class="overlay-results" id="overlayResults" aria-label="Final results" hidden>
+                <div><span>FINAL SCORE</span><strong id="finalScoreValue">0</strong></div>
+                <div><span>MEASUREMENT ACCURACY</span><strong id="finalAccuracyValue">0%</strong></div>
+                <div><span>CORRECT SORTS</span><strong id="finalCorrectPartsValue">0</strong></div>
+                <div><span>INCORRECT SORTS</span><strong id="finalIncorrectPartsValue">0</strong></div>
+                <div><span>RATING</span><strong id="finalRatingValue">BRONZE</strong></div>
+              </div>
+              <div class="overlay-actions">
+                <button class="primary-button" id="overlayButton" type="button">NEXT LEVEL <span aria-hidden="true">→</span></button>
+                <button class="secondary-button" id="retryLevelButton" type="button">RETRY LEVEL</button>
+                <button class="secondary-button" id="overlayMenuButton" type="button">MAIN MENU</button>
+              </div>
               <span class="overlay-footnote">5 SHIFTS · 3 MISTAKES ALLOWED · NO ROOM FOR GUESSWORK</span>
             </div>
           </div>

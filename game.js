@@ -323,6 +323,14 @@
     overlayTitle: $("#overlayTitle"),
     overlayMessage: $("#overlayMessage"),
     overlayButton: $("#overlayButton"),
+    retryLevelButton: $("#retryLevelButton"),
+    overlayMenuButton: $("#overlayMenuButton"),
+    overlayResults: $("#overlayResults"),
+    finalScore: $("#finalScoreValue"),
+    finalAccuracy: $("#finalAccuracyValue"),
+    finalCorrectParts: $("#finalCorrectPartsValue"),
+    finalIncorrectParts: $("#finalIncorrectPartsValue"),
+    finalRating: $("#finalRatingValue"),
     measure: $("#measureButton"),
     accept: $("#acceptButton"),
     reject: $("#rejectButton"),
@@ -588,7 +596,9 @@
       this.score = 0;
       this.goodParts = 0;
       this.incorrectParts = 0;
+      this.incorrectMeasurements = 0;
       this.mistakes = 0;
+      this.gameOverReason = null;
       this.combo = 0;
       this.measurementStreak = 0;
       this.measurementsAttempted = 0;
@@ -762,6 +772,8 @@
     bindEvents() {
       window.addEventListener("resize", () => this.resizeCanvas());
       $("#overlayButton").addEventListener("click", () => this.handleOverlay());
+      ui.retryLevelButton.addEventListener("click", () => this.retryLevel());
+      ui.overlayMenuButton.addEventListener("click", () => this.openMainMenu());
       $("#restartButton").addEventListener("click", () => this.restart());
       $("#homeButton").addEventListener("click", () => this.openMainMenu());
       $(".menu-brand").addEventListener("click", (event) => {
@@ -1328,9 +1340,21 @@
         this.refreshUI();
       } else if (this.status === "levelClear") {
         this.startLevel(this.levelIndex + 1);
+        ui.measure.focus();
       } else if (this.status === "gameOver" || this.status === "gameWon") {
-        this.restart();
+        this.retryLevel();
       }
+    }
+
+    retryLevel() {
+      if (!["levelClear", "gameOver", "gameWon"].includes(this.status)) return;
+      this.score = this.levelScoreStart;
+      this.levelRatings[this.levelIndex] = null;
+      this.startLevel(this.levelIndex);
+      ui.mainMenu.classList.add("hidden");
+      ui.mainMenu.setAttribute("aria-hidden", "true");
+      document.body.classList.remove("menu-open");
+      ui.measure.focus();
     }
 
     restart() {
@@ -1372,6 +1396,8 @@
       this.acceptedParts = 0;
       this.rejectedParts = 0;
       this.incorrectParts = 0;
+      this.incorrectMeasurements = 0;
+      this.gameOverReason = null;
       this.measurementStreak = 0;
       this.measurementsAttempted = 0;
       this.accurateMeasurements = 0;
@@ -1527,10 +1553,13 @@
       } else {
         this.measurementStreak = 0;
         this.combo = 0;
+        this.incorrectMeasurements += 1;
+        this.mistakes += 1;
         if (!this.partMeasurementPenaltyApplied) {
           measurementPenalty = scoring.measurementPenalty;
           this.partMeasurementPenaltyApplied = true;
         }
+        if (this.mistakes >= MAX_MISTAKES) this.endGame("measurement");
       }
       this.score += measurementPoints - measurementPenalty;
       if (!this.caliper.lastAccurate || !this.caliper.lastClassificationMatches) {
@@ -1884,8 +1913,7 @@
           until: this.elapsed + 1.5
         };
         if (this.mistakes >= MAX_MISTAKES) {
-          this.status = "gameOver";
-          this.showOverlay();
+          this.endGame("sorting");
         } else {
           this.nextPart();
         }
@@ -2063,8 +2091,7 @@
         until: this.elapsed + 1.6
       };
       if (this.mistakes >= MAX_MISTAKES) {
-        this.status = "gameOver";
-        this.showOverlay();
+        this.endGame("hazard");
       }
     }
 
@@ -2104,8 +2131,7 @@
           }
         }
         if (this.status === "playing" && !this.sorting && this.remaining <= 0) {
-          this.status = "gameOver";
-          this.showOverlay();
+          this.endGame(this.goodParts >= this.level.quota ? "timer" : "objectives");
         }
         this.refreshUI();
       }
@@ -2117,6 +2143,28 @@
       requestAnimationFrame((time) => this.frame(time));
     }
 
+    endGame(reason) {
+      if (this.status !== "playing") return;
+      this.status = "gameOver";
+      this.gameOverReason = reason;
+      this.levelRating = this.getPerformanceRating();
+      this.showOverlay();
+      this.refreshUI();
+    }
+
+    refreshResultSummary() {
+      const accuracy = this.measurementsAttempted
+        ? Math.round(this.accurateMeasurements / this.measurementsAttempted * 100)
+        : 0;
+      const rating = this.levelRating ?? this.getPerformanceRating();
+      ui.finalScore.textContent = this.score.toLocaleString();
+      ui.finalAccuracy.textContent = `${accuracy}%`;
+      ui.finalCorrectParts.textContent = String(this.goodParts);
+      ui.finalIncorrectParts.textContent = String(this.incorrectParts);
+      ui.finalRating.textContent = rating.toUpperCase();
+      ui.finalRating.className = `rating-${rating.toLowerCase()}`;
+    }
+
     showOverlay() {
       ui.overlay.classList.remove("hidden");
       ui.overlay.setAttribute("aria-hidden", "false");
@@ -2126,25 +2174,81 @@
           this.status = "gameWon";
           ui.overlayKicker.textContent = "FOUNDRY CHAMPIONSHIP · VICTORY";
           ui.overlayTitle.innerHTML = "CHAMPION OF THE<br><em>FOUNDRY</em>";
-          ui.overlayMessage.textContent = `Both precision orders cleared the flooded line. Championship rating: ${this.levelRating}. Final score: ${this.score.toLocaleString()}. The foundry has a new champion.`;
-          ui.overlayButton.innerHTML = 'DEFEND YOUR TITLE <span aria-hidden="true">↻</span>';
-        } else if (this.levelIndex === 0) {
-          ui.overlayKicker.textContent = "APPRENTICE SHIFT COMPLETE";
-          ui.overlayTitle.innerHTML = "APPRENTICE<br><em>APPROVED.</em>";
-          ui.overlayMessage.textContent = `You correctly sorted all ${this.level.quota} castings. ${this.levelRating} rating · ${this.score.toLocaleString()} total points. The next workshop introduces tighter tolerances and active hearth conditions.`;
-          ui.overlayButton.innerHTML = 'NEXT SHIFT <span aria-hidden="true">→</span>';
+          ui.overlayMessage.textContent = `Both precision orders cleared the flooded line. You survived rising water and charcoal drafts with a ${this.levelRating} rating.`;
         } else {
-          ui.overlayKicker.textContent = `SHIFT ${String(this.levelIndex + 1).padStart(2, "0")} COMPLETE`;
-          ui.overlayTitle.innerHTML = "GOOD WORK.<br><em>NEXT SHIFT.</em>";
-          ui.overlayMessage.textContent = `${this.goodParts} castings on spec. ${this.levelRating} rating · ${this.score.toLocaleString()} total points. The next batch is tighter and the hearth is less forgiving.`;
-          ui.overlayButton.innerHTML = 'NEXT SHIFT <span aria-hidden="true">→</span>';
+          const victories = [
+            {
+              kicker: "INTRODUCTORY MEASUREMENTS COMPLETE",
+              title: "APPRENTICE<br><em>APPROVED.</em>",
+              message: `All ${this.level.quota} introductory measurement and sorting tasks are complete.`
+            },
+            {
+              kicker: "QUENCHED FOUNDRY · LINE CLEARED",
+              title: "METAL PARTS<br><em>ON SPEC.</em>",
+              message: `All ${this.level.quota} required metal parts were sorted correctly.`
+            },
+            {
+              kicker: "HAMMER GALLERY · SHIFT SURVIVED",
+              title: "WATER RISING.<br><em>LINE CLEAR.</em>",
+              message: `The sorting quota is complete and the rising-water hazards were survived.`
+            },
+            {
+              kicker: "CHARCOAL DANGER · SHIFT SURVIVED",
+              title: "DRAFTS SURVIVED.<br><em>LINE CLEAR.</em>",
+              message: `The sorting quota is complete and the charcoal-draft limit was not exceeded.`
+            }
+          ][this.levelIndex];
+          ui.overlayKicker.textContent = victories.kicker;
+          ui.overlayTitle.innerHTML = victories.title;
+          ui.overlayMessage.textContent = `${victories.message} ${this.levelRating} rating · ${this.score.toLocaleString()} total points.`;
         }
+        ui.overlayButton.innerHTML = 'NEXT LEVEL <span aria-hidden="true">→</span>';
       } else if (this.status === "gameOver") {
-        ui.overlayKicker.textContent = this.remaining <= 0 ? "SHIFT TIME EXPIRED" : "QUALITY CONTROL FAILED";
-        ui.overlayTitle.innerHTML = this.remaining <= 0 ? "THE LINE<br><em>WENT COLD.</em>" : "TOO MUCH<br><em>SCRAP.</em>";
-        ui.overlayMessage.textContent = `The foundry has stopped. Final score: ${this.score.toLocaleString()}. Reset and earn your place back on the line.`;
-        ui.overlayButton.innerHTML = 'RESTART RUN <span aria-hidden="true">↻</span>';
+        const failures = {
+          measurement: {
+            kicker: "MEASUREMENT LIMIT EXCEEDED",
+            title: "PRECISION<br><em>LOST.</em>",
+            message: `A measurement error exhausted the shared ${MAX_MISTAKES}-mistake limit (${this.incorrectMeasurements} inaccurate readings recorded this shift).`
+          },
+          hazard: {
+            kicker: "CRITICAL HAZARD LIMIT EXCEEDED",
+            title: "THE HEARTH<br><em>WON.</em>",
+            message: `A critical hazard incident exhausted the shared ${MAX_MISTAKES}-mistake limit.`
+          },
+          sorting: {
+            kicker: "SORTING QUALITY FAILED",
+            title: "TOO MUCH<br><em>SCRAP.</em>",
+            message: `A sorting error exhausted the shared ${MAX_MISTAKES}-mistake quality limit.`
+          },
+          objectives: {
+            kicker: "SHIFT TIME EXPIRED · OBJECTIVES OPEN",
+            title: "THE LINE<br><em>WENT COLD.</em>",
+            message: `Time ran out with ${Math.max(0, this.level.quota - this.goodParts)} required sorting objectives unfinished.`
+          },
+          timer: {
+            kicker: "SHIFT TIME EXPIRED",
+            title: "THE LINE<br><em>WENT COLD.</em>",
+            message: "The shift timer expired before the foundry could close the line."
+          }
+        }[this.gameOverReason] ?? {
+          kicker: "QUALITY CONTROL FAILED",
+          title: "THE LINE<br><em>STOPPED.</em>",
+          message: "The foundry stopped before the shift was complete."
+        };
+        ui.overlayKicker.textContent = failures.kicker;
+        ui.overlayTitle.innerHTML = failures.title;
+        ui.overlayMessage.textContent = `${failures.message} Current rating: ${this.levelRating}.`;
       }
+
+      const hasResults = ["levelClear", "gameOver", "gameWon"].includes(this.status);
+      const hasNextLevel = this.status === "levelClear" && this.levelIndex < LEVELS.length - 1;
+      ui.overlay.classList.toggle("is-victory", this.status === "levelClear" || this.status === "gameWon");
+      ui.overlay.classList.toggle("is-defeat", this.status === "gameOver");
+      ui.overlayResults.hidden = !hasResults;
+      ui.overlayButton.hidden = !hasNextLevel;
+      ui.retryLevelButton.hidden = !hasResults;
+      ui.overlayMenuButton.hidden = !hasResults;
+      if (hasResults) this.refreshResultSummary();
     }
 
     refreshUI() {
