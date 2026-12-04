@@ -961,8 +961,9 @@ body.menu-open { overflow: hidden; }
 .level-card:disabled .level-card-number, .level-card:disabled > b { color: #77786f; }
 .level-card-number { color: #da925c; font: 15px var(--mono); }
 .level-card strong, .level-card small { display: block; }
-.level-card .level-lock-note { display: block; margin-top: 5px; color: #c59363; font: 7px var(--mono); letter-spacing: .4px; }
-.level-card .level-lock-note[hidden] { display: none; }
+.level-card .level-status-note { display: block; margin-top: 5px; color: #a7bd82; font: 7px var(--mono); letter-spacing: .4px; }
+.level-card.is-locked .level-status-note { color: #c59363; }
+.level-card .level-record { margin-top: 4px; color: #777b71; font: 7px var(--mono); letter-spacing: .35px; }
 .level-card strong { font: 600 10px var(--mono); letter-spacing: .8px; }
 .level-card small { margin-top: 5px; color: #98998f; font: 8px var(--mono); letter-spacing: .15px; }
 .level-card small i { padding: 0 3px; color: #bb784b; font-style: normal; }

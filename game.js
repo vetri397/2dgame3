@@ -25,6 +25,7 @@
   const SORTING_ZONE_IDS = ["accepted", "rejected"];
   const CALIPER_NODES = ["a", "b", "c", "d"];
   const UNLOCK_STORAGE_KEY = "cinderHearthUnlockedLevel";
+  const LEVEL_RECORDS_STORAGE_KEY = "cinderHearthLevelRecords";
   const PART_CONVEYOR = { x: 192, y: 420, width: 576, height: 34 };
   const PART_PALETTES = {
     rod: ["#666c68", "#c3c4b8", "#68706c", "#93968b", "#4b514f"],
@@ -345,12 +346,6 @@
     secondaryReadingState: $("#secondaryReadingState"),
     secondaryDifference: $("#secondaryDifference"),
     controlsHint: $("#controlsHint"),
-    levelTwoLockNote: $("#levelTwoLockNote"),
-    levelTwoButton: $('[data-level="1"]'),
-    levelFourLockNote: $("#levelFourLockNote"),
-    levelFourButton: $('[data-level="3"]'),
-    levelFiveLockNote: $("#levelFiveLockNote"),
-    levelFiveButton: $('[data-level="4"]'),
     mainMenu: $("#mainMenu"),
     playButton: $("#playGameButton"),
     levelSelectButton: $("#levelSelectButton"),
@@ -709,6 +704,7 @@
       this.levelIndex = 0;
       this.level = LEVELS[0];
       this.highestUnlockedLevel = this.loadHighestUnlockedLevel();
+      this.levelRecords = this.loadLevelRecords();
       this.status = "menu";
       this.score = 0;
       this.goodParts = 0;
@@ -781,10 +777,76 @@
     }
 
     loadHighestUnlockedLevel() {
-      const saved = Number(window.localStorage.getItem(UNLOCK_STORAGE_KEY));
-      return Number.isInteger(saved) && saved >= 1
-        ? clamp(saved, 1, LEVELS.length)
-        : 1;
+      try {
+        const saved = Number(window.localStorage.getItem(UNLOCK_STORAGE_KEY));
+        return Number.isInteger(saved) && saved >= 1
+          ? clamp(saved, 1, LEVELS.length)
+          : 1;
+      } catch (error) {
+        console.error("Could not load unlocked forge levels.", error);
+        return 1;
+      }
+    }
+
+    loadLevelRecords() {
+      const emptyRecords = {
+        highScores: Array(LEVELS.length).fill(null),
+        bestAccuracy: Array(LEVELS.length).fill(null)
+      };
+      let serialized;
+      try {
+        serialized = window.localStorage.getItem(LEVEL_RECORDS_STORAGE_KEY);
+      } catch (error) {
+        console.error("Could not load saved level records.", error);
+        return emptyRecords;
+      }
+      if (!serialized) return emptyRecords;
+
+      try {
+        const records = JSON.parse(serialized);
+        if (!records || !Array.isArray(records.highScores) || !Array.isArray(records.bestAccuracy)) {
+          throw new Error("Saved level records have an invalid format.");
+        }
+        return {
+          highScores: LEVELS.map((_, index) =>
+            Number.isFinite(records.highScores[index]) ? records.highScores[index] : null
+          ),
+          bestAccuracy: LEVELS.map((_, index) => {
+            const accuracy = records.bestAccuracy[index];
+            return Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 100
+              ? accuracy
+              : null;
+          })
+        };
+      } catch (error) {
+        console.error("Could not parse saved level records.", error);
+        return emptyRecords;
+      }
+    }
+
+    saveLevelRecords() {
+      const accuracy = this.measurementsAttempted
+        ? Math.round(this.accurateMeasurements / this.measurementsAttempted * 1000) / 10
+        : null;
+      const levelScore = this.score - this.levelScoreStart;
+      const previousHighScore = this.levelRecords.highScores[this.levelIndex];
+      const previousBestAccuracy = this.levelRecords.bestAccuracy[this.levelIndex];
+      if (previousHighScore !== null && levelScore <= previousHighScore
+        && (accuracy === null || (previousBestAccuracy !== null && accuracy <= previousBestAccuracy))) {
+        return;
+      }
+      if (previousHighScore === null || levelScore > previousHighScore) {
+        this.levelRecords.highScores[this.levelIndex] = levelScore;
+      }
+      if (accuracy !== null && (previousBestAccuracy === null || accuracy > previousBestAccuracy)) {
+        this.levelRecords.bestAccuracy[this.levelIndex] = accuracy;
+      }
+      try {
+        window.localStorage.setItem(LEVEL_RECORDS_STORAGE_KEY, JSON.stringify(this.levelRecords));
+      } catch (error) {
+        console.error("Could not save level records.", error);
+      }
+      this.refreshLevelSelection();
     }
 
     getScoringValues() {
@@ -830,23 +892,35 @@
     }
 
     refreshLevelSelection() {
-      [
-        { button: ui.levelTwoButton, note: ui.levelTwoLockNote, requiredLevel: 2 },
-        { button: ui.levelFourButton, note: ui.levelFourLockNote, requiredLevel: 4 },
-        { button: ui.levelFiveButton, note: ui.levelFiveLockNote, requiredLevel: 5 }
-      ].forEach(({ button, note, requiredLevel }) => {
-        const locked = this.highestUnlockedLevel < requiredLevel;
+      document.querySelectorAll("[data-level]").forEach((button) => {
+        const levelNumber = Number(button.dataset.level) + 1;
+        const locked = levelNumber > this.highestUnlockedLevel;
         button.disabled = locked;
         button.setAttribute("aria-disabled", String(locked));
         button.classList.toggle("is-locked", locked);
-        note.hidden = !locked;
+        const status = button.querySelector(".level-status-note");
+        if (status) {
+          status.textContent = locked
+            ? `LOCKED · CLEAR ${levelNumber === 2 ? "THE APPRENTICE SHIFT" : `LEVEL 0${levelNumber - 1}`}`
+            : "UNLOCKED";
+        }
+        const record = button.querySelector(".level-record");
+        if (record) {
+          const highScore = this.levelRecords.highScores[levelNumber - 1];
+          const bestAccuracy = this.levelRecords.bestAccuracy[levelNumber - 1];
+          record.textContent = `BEST ${highScore === null ? "—" : highScore.toLocaleString()} · ACC ${bestAccuracy === null ? "—" : `${bestAccuracy}%`}`;
+        }
       });
     }
 
     unlockLevel(levelNumber) {
       if (levelNumber <= this.highestUnlockedLevel) return;
       this.highestUnlockedLevel = Math.min(levelNumber, LEVELS.length);
-      window.localStorage.setItem(UNLOCK_STORAGE_KEY, String(this.highestUnlockedLevel));
+      try {
+        window.localStorage.setItem(UNLOCK_STORAGE_KEY, String(this.highestUnlockedLevel));
+      } catch (error) {
+        console.error("Could not save unlocked forge levels.", error);
+      }
       this.refreshLevelSelection();
     }
 
@@ -1383,9 +1457,11 @@
     }
 
     beginRun(levelIndex) {
-      if ((levelIndex === 1 && this.highestUnlockedLevel < 2)
-        || (levelIndex === 3 && this.highestUnlockedLevel < 4)
-        || (levelIndex === 4 && this.highestUnlockedLevel < 5)) {
+      if (!Number.isInteger(levelIndex) || levelIndex < 0 || levelIndex >= LEVELS.length) {
+        console.error(`Cannot start invalid forge level: ${levelIndex}.`);
+        return;
+      }
+      if (levelIndex + 1 > this.highestUnlockedLevel) {
         this.openDialog(ui.levelDialog);
         return;
       }
@@ -2061,10 +2137,9 @@
             color: "#b5c486",
             until: this.elapsed + 1.8
           };
-          if (this.levelIndex === 0) this.unlockLevel(2);
-          if (this.levelIndex === 2) this.unlockLevel(4);
-          if (this.levelIndex === 3) this.unlockLevel(5);
+          if (this.levelIndex < LEVELS.length - 1) this.unlockLevel(this.levelIndex + 2);
           this.status = "levelClear";
+          this.saveLevelRecords();
           this.sound.play("victory");
           this.showOverlay();
         } else {
@@ -2345,6 +2420,7 @@
       this.status = "gameOver";
       this.gameOverReason = reason;
       this.levelRating = this.getPerformanceRating();
+      this.saveLevelRecords();
       this.sound.play("defeat");
       this.showOverlay();
       this.refreshUI();
